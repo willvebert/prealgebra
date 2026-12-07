@@ -1,0 +1,1628 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prealgebra Study Desk</title>
+  <link rel="manifest" href="./manifest-desktop.json">
+  <meta name="theme-color" content="#0f766e">
+  <script>
+    // Anti-flicker synchronous theme init — Light Mode default always (05 Section 5A)
+    (function () {
+      try {
+        var t = localStorage.getItem("pa_theme_v1");
+        document.documentElement.dataset.theme = t === "dark" ? "dark" : "light";
+      } catch (_) {
+        document.documentElement.dataset.theme = "light";
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="./assets/katex/katex.min.css">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- Top Bar -->
+  <header class="topbar no-print">
+    <div class="topbar-left">
+      <button id="btn-menu" class="btn btn-icon btn-ghost mobile-menu-btn" type="button" aria-label="Toggle navigation menu">
+        <svg class="icon" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">PA</span>
+        <span>Prealgebra Study Desk</span>
+      </div>
+      <div id="profile-pill" class="profile-pill profile-sisterA" aria-live="polite">
+        <span id="profile-pill-name">Learner 1</span>
+        <button id="btn-switch-profile" class="profile-switch-btn" type="button">Switch</button>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <button id="btn-ref-drawer" class="btn btn-sm" type="button" aria-label="Open Reference Card">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+        <span>Reference</span>
+      </button>
+      <button id="btn-mentor-view" class="btn btn-sm" type="button">
+        <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span>Mentor View</span>
+      </button>
+      <button id="btn-theme-toggle" class="btn btn-icon btn-ghost" type="button" aria-label="Toggle dark mode" aria-pressed="false">
+        <svg id="icon-theme" class="icon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="app-layout">
+    <!-- Persistent Desktop Sidebar -->
+    <aside id="sidebar" class="sidebar no-print" aria-label="Curriculum Navigation">
+      <div>
+        <div class="nav-section-title">Daily Path</div>
+        <div class="nav-list">
+          <button class="nav-item active" data-nav="today" type="button">
+            <span>Today's Session</span>
+            <span id="nav-today-badge" class="badge">0/4</span>
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div class="nav-section-title">Units (U0–U9)</div>
+        <div class="nav-list" id="nav-units-list"></div>
+      </div>
+
+      <div>
+        <div class="nav-section-title">Assessments (38 Forms)</div>
+        <div class="nav-list">
+          <button class="nav-item" data-nav="assess-hub" type="button"><span>All Unit Tests (U0–U9)</span><span class="badge badge-teal">30</span></button>
+          <button class="nav-item" data-nav="assess:CI1:A" type="button"><span>Check-In 1 (U1–3)</span><span class="badge">PIN</span></button>
+          <button class="nav-item" data-nav="assess:CI2:A" type="button"><span>Check-In 2 (U4–6)</span><span class="badge">PIN</span></button>
+          <button class="nav-item" data-nav="assess:CI3:A" type="button"><span>Check-In 3 (U7–9)</span><span class="badge">PIN</span></button>
+          <button class="nav-item" data-nav="assess:FINAL:A" type="button"><span>Cumulative Final (30)</span><span class="badge badge-indigo">PIN</span></button>
+        </div>
+      </div>
+
+      <div class="qr-card" id="sidebar-qr-card">
+        <div style="font-weight:650; font-size:0.86rem; margin-bottom:0.4rem;">Install Phone Drills</div>
+        <div id="sidebar-qr-frame" class="qr-frame"></div>
+        <div class="muted" style="font-size:0.76rem; margin-top:0.35rem;">Scan once on phone for 5-min offline drills</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main id="main-stage" class="main-stage"></main>
+  </div>
+
+  <!-- Slide-out Reference / Refresher Drawer -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden no-print" role="dialog" aria-modal="true">
+    <div id="drawer-panel" class="drawer-panel"></div>
+  </div>
+
+  <!-- Modal Backdrop (Onboarding / Check-In Review Overlay / PIN Prompt) -->
+  <div id="modal-backdrop" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true">
+    <div id="modal-card" class="modal-card"></div>
+  </div>
+
+  <div id="sw-update-banner" class="sw-banner hidden no-print" role="status">
+    <span>Update available</span>
+    <button id="sw-reload-btn" class="btn btn-sm btn-primary" type="button">Tap to reload</button>
+  </div>
+  <div id="toast" class="toast hidden no-print" role="status" aria-live="polite"></div>
+
+  <!-- Offline Local Scripts (Relative ./ paths for GitHub Pages) -->
+  <script src="./assets/katex/katex.min.js"></script>
+  <script src="./vendor/qr-svg.min.js"></script>
+  <script src="./engine.js"></script>
+  <script src="./sync.js"></script>
+  <script src="./lessons-data.js"></script>
+  <script src="./widgets.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      const state = {
+        view: "today", // "today" | "unit" | "assess" | "mentor"
+        activeUnit: 0,
+        activeSkill: "U0.S1",
+        unitTab: "lesson", // "lesson" | "practice"
+        assessId: "U0",
+        assessForm: "A",
+        assessPrintMode: false,
+        assessShowKey: false,
+        practice: {
+          problem: null,
+          hintTier: 0,
+          consecutiveMisses: 0,
+          selectedMulti: new Set(),
+          startTime: 0
+        }
+      };
+
+      const mainEl = document.getElementById("main-stage");
+      const sidebarEl = document.getElementById("sidebar");
+      const drawerBackdrop = document.getElementById("drawer-backdrop");
+      const drawerPanel = document.getElementById("drawer-panel");
+      const modalBackdrop = document.getElementById("modal-backdrop");
+      const modalCard = document.getElementById("modal-card");
+      const refBtn = document.getElementById("btn-ref-drawer");
+
+      function showToast(msg) {
+        const t = document.getElementById("toast");
+        t.textContent = msg;
+        t.classList.remove("hidden");
+        clearTimeout(t._timer);
+        t._timer = setTimeout(() => t.classList.add("hidden"), 2800);
+      }
+
+      function updateThemeUi() {
+        const theme = Sync.getTheme();
+        document.documentElement.dataset.theme = theme;
+        const btn = document.getElementById("btn-theme-toggle");
+        btn.setAttribute("aria-pressed", String(theme === "dark"));
+        document.getElementById("icon-theme").innerHTML =
+          theme === "dark"
+            ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>'
+            : '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>';
+      }
+
+      function updateHeaderAndSidebar() {
+        const meta = Sync.getMeta();
+        const prof = Sync.getProfile();
+        const pid = meta.activeProfile;
+        const pill = document.getElementById("profile-pill");
+        pill.className = "profile-pill profile-" + pid;
+        document.getElementById("profile-pill-name").textContent = meta.profiles[pid].name;
+
+        // Disable Reference Card during any Assessment / Practice Check (05 Section 4)
+        const inAssessment = state.view === "assess";
+        refBtn.disabled = inAssessment;
+        refBtn.classList.toggle("hidden", inAssessment);
+        if (inAssessment) closeDrawer();
+
+        // Today's checklist badge
+        const ds = prof.dailySession;
+        const doneCount = [ds.warmupDone, ds.conceptDone, ds.masteryRepsDone, ds.phoneSprintPrompted].filter(Boolean).length;
+        document.getElementById("nav-today-badge").textContent = `${doneCount}/4`;
+
+        // Units nav list (U0-U1 active; U2-U9 preview)
+        const listEl = document.getElementById("nav-units-list");
+        listEl.innerHTML = "";
+        const unitLabels = [
+          "Unit 0: Fluency Skill Check",
+          "Unit 1: Signed Numbers & GEMS",
+          "Unit 2: Rational Numbers",
+          "Unit 3: Algebraic Expressions",
+          "Unit 4: Linear Equations",
+          "Unit 5: Linear Inequalities",
+          "Unit 6: Ratios & Percents",
+          "Unit 7: Exponents & Roots",
+          "Unit 8: Coordinate Plane",
+          "Unit 9: Geometry & Data"
+        ];
+        unitLabels.forEach((lbl, u) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "nav-item" + (state.view === "unit" && state.activeUnit === u ? " active" : "");
+          const skillsInUnit = Engine.SKILL_ORDER.filter((id) => Engine.SKILLS[id].unit === u);
+          const mastered = skillsInUnit.filter((id) => prof.skills[id]?.status === "mastered").length;
+          btn.innerHTML = `<span>${lbl}</span><span class="badge ${mastered === skillsInUnit.length ? "badge-teal" : ""}">${mastered}/${skillsInUnit.length}</span>`;
+          btn.addEventListener("click", () => {
+            state.view = "unit";
+            state.activeUnit = u;
+            state.activeSkill = skillsInUnit[0];
+            state.unitTab = "lesson";
+            sidebarEl.classList.remove("open");
+            renderApp();
+          });
+          listEl.append(btn);
+        });
+
+        // Active nav highlights
+        document.querySelectorAll(".nav-item[data-nav]").forEach((btn) => {
+          const target = btn.dataset.nav;
+          const isActive =
+            (target === "today" && state.view === "today") ||
+            (target === "assess-hub" && state.view === "assess-hub") ||
+            (target === `assess:${state.assessId}:${state.assessForm}` && state.view === "assess");
+          btn.classList.toggle("active", isActive);
+        });
+
+        // Smart Phone-Install QR
+        const qrFrame = document.getElementById("sidebar-qr-frame");
+        if (qrFrame && window.QrSvg) {
+          qrFrame.innerHTML = QrSvg.encode(Sync.getPhoneInstallUrl(), { size: 120, ariaLabel: "Install Phone Drills QR" });
+        }
+      }
+
+      // =====================================================================
+      // ONBOARDING (Name Capture + 3-Card Self-Rescue + Unit 0 Skill Check)
+      // =====================================================================
+
+      function showOnboardingModal() {
+        const meta = Sync.getMeta();
+        modalCard.innerHTML = `
+          <div style="margin-bottom:1rem;">
+            <span class="badge badge-teal">Welcome</span>
+            <h1 style="margin-top:0.35rem;">Prealgebra Self-Study Desk</h1>
+            <p class="prose muted">Set each learner's first name so your progress, multiplication heatmap, and weekly check-in pins stay separate on this computer.</p>
+          </div>
+
+          <div class="grid-2" style="margin-bottom:1.15rem;">
+            <div>
+              <label for="ob-name-a" style="display:block; font-weight:600; font-size:0.9rem; margin-bottom:0.3rem;">Learner 1 (Teal Badge)</label>
+              <input id="ob-name-a" class="input input-text" type="text" value="${meta.profiles.sisterA.name}" placeholder="First name">
+            </div>
+            <div>
+              <label for="ob-name-b" style="display:block; font-weight:600; font-size:0.9rem; margin-bottom:0.3rem;">Learner 2 (Indigo Badge)</label>
+              <input id="ob-name-b" class="input input-text" type="text" value="${meta.profiles.sisterB.name}" placeholder="First name">
+            </div>
+          </div>
+
+          <h3 style="margin-bottom:0.6rem;">How Self-Rescue Works When You Get Stuck</h3>
+          <div class="grid-3" style="margin-bottom:1.25rem;">
+            <div class="prompt-box" style="margin:0;">
+              <span class="badge badge-amber">1. Hint Ladder</span>
+              <p style="font-size:0.88rem; margin-top:0.45rem; margin-bottom:0;">Use Hint 1 (first move) or Hint 2 (halfway checkpoint) before revealing a Full Solution—then earn mastery on a fresh twin.</p>
+            </div>
+            <div class="prompt-box" style="margin:0;">
+              <span class="badge badge-indigo">2. Quick Refresher</span>
+              <p style="font-size:0.88rem; margin-top:0.45rem; margin-bottom:0;">Miss 3 in a row? A 1-click refresher card opens the exact prerequisite rule so you never spin your wheels.</p>
+            </div>
+            <div class="prompt-box" style="margin:0;">
+              <span class="badge badge-teal">3. Pin for Check-In</span>
+              <p style="font-size:0.88rem; margin-top:0.45rem; margin-bottom:0;">Tap Pin on any example or problem to save the exact numbers for your weekly video call.</p>
+            </div>
+          </div>
+
+          <div style="display:flex; gap:0.65rem; justify-content:flex-end; flex-wrap:wrap;">
+            <button id="ob-skip-btn" class="btn" type="button">Go to Today's Session</button>
+            <button id="ob-start-u0" class="btn btn-primary" type="button">Save Names & Start Unit 0 Skill Check</button>
+          </div>
+        `;
+        modalBackdrop.classList.remove("hidden");
+
+        const saveNames = () => {
+          Sync.updateProfileNames(document.getElementById("ob-name-a").value, document.getElementById("ob-name-b").value);
+          Sync.completeOnboarding("sisterA");
+          Sync.completeOnboarding("sisterB");
+          closeModal();
+        };
+
+        document.getElementById("ob-start-u0").addEventListener("click", () => {
+          saveNames();
+          state.view = "assess";
+          state.assessId = "U0";
+          state.assessForm = "A";
+          state.assessPrintMode = false;
+          renderApp();
+        });
+        document.getElementById("ob-skip-btn").addEventListener("click", () => {
+          saveNames();
+          state.view = "today";
+          renderApp();
+        });
+      }
+
+      // =====================================================================
+      // CHECK-IN REVIEW OVERLAY (?review=SKILL:SEED&m=...&v=...&ans=...)
+      // =====================================================================
+
+      function openReviewOverlay(reviewObj) {
+        if (!Engine.SKILLS[reviewObj.skill]) {
+          showToast("Unknown skill in review link.");
+          return;
+        }
+        let prob = Engine.generate(reviewObj.skill, {
+          seed: reviewObj.seed,
+          mode: reviewObj.mode || "practice",
+          variant: reviewObj.variant || undefined
+        });
+        let showSteps = false;
+
+        function renderModal() {
+          modalCard.innerHTML = "";
+          const head = document.createElement("div");
+          head.className = "card-header";
+          head.innerHTML = `<div><span class="badge badge-indigo">Check-In Review</span> <span class="badge">${prob.id}</span> <span class="badge">${prob.mode}</span></div>`;
+          const closeBtn = document.createElement("button");
+          closeBtn.type = "button";
+          closeBtn.className = "btn btn-sm";
+          closeBtn.textContent = "Close";
+          closeBtn.addEventListener("click", closeModal);
+          head.append(closeBtn);
+          modalCard.append(head);
+
+          const pBox = document.createElement("div");
+          pBox.className = "prompt-box";
+          pBox.innerHTML = `<div>${prob.promptText}</div><div class="prompt-math" id="rev-prompt-math"></div>`;
+          modalCard.append(pBox);
+          Widgets.renderMath(pBox.querySelector("#rev-prompt-math"), prob.promptLatex, true);
+
+          if (prob.choices) {
+            const cg = document.createElement("div");
+            cg.className = "choice-grid";
+            prob.choices.forEach((c) => {
+              const tile = document.createElement("div");
+              tile.className = "choice-tile";
+              tile.innerHTML = `<span class="badge">${c.id}</span><span class="ch-m"></span>`;
+              Widgets.renderMath(tile.querySelector(".ch-m"), c.latex, false);
+              cg.append(tile);
+            });
+            modalCard.append(cg);
+          }
+
+          if (reviewObj.userAns) {
+            const att = document.createElement("div");
+            att.className = "feedback feedback-needs_simplify";
+            att.innerHTML = `<strong>Saved Attempt:</strong> <code>${reviewObj.userAns}</code>`;
+            modalCard.append(att);
+          }
+
+          const btns = document.createElement("div");
+          btns.style.cssText = "margin-top:1rem; display:flex; gap:0.5rem; flex-wrap:wrap;";
+          const revBtn = document.createElement("button");
+          revBtn.type = "button";
+          revBtn.className = "btn btn-primary btn-sm";
+          revBtn.textContent = showSteps ? "Hide Step-by-Step Solution" : "Reveal Step-by-Step Solution";
+          revBtn.addEventListener("click", () => { showSteps = !showSteps; renderModal(); });
+
+          const twinBtn = document.createElement("button");
+          twinBtn.type = "button";
+          twinBtn.className = "btn btn-sm";
+          twinBtn.textContent = "Generate Fresh Twin Problem";
+          twinBtn.addEventListener("click", () => {
+            prob = Engine.generateTwin(prob);
+            reviewObj.userAns = "";
+            showSteps = false;
+            renderModal();
+          });
+          btns.append(revBtn, twinBtn);
+          modalCard.append(btns);
+
+          if (showSteps) {
+            const sol = document.createElement("div");
+            sol.className = "prompt-box";
+            sol.style.marginTop = "0.85rem";
+            sol.innerHTML = `<strong>Canonical Answer:</strong> <span id="rev-ans"></span>`;
+            Widgets.renderMath(sol.querySelector("#rev-ans"), prob.answer.latex, false);
+            prob.steps.forEach((st) => {
+              const row = document.createElement("div");
+              row.className = "step-line";
+              row.style.marginTop = "0.45rem";
+              const m = document.createElement("span");
+              Widgets.renderMath(m, st.latex, false);
+              const note = document.createElement("span");
+              note.className = "muted";
+              note.style.fontSize = "0.86rem";
+              note.textContent = st.annotation;
+              row.append(m, note);
+              sol.append(row);
+            });
+            modalCard.append(sol);
+          }
+        }
+
+        renderModal();
+        modalBackdrop.classList.remove("hidden");
+      }
+
+      function closeModal() {
+        modalBackdrop.classList.add("hidden");
+        modalCard.innerHTML = "";
+      }
+
+      function closeDrawer() {
+        drawerBackdrop.classList.add("hidden");
+        drawerPanel.innerHTML = "";
+      }
+
+      function openReferenceDrawer() {
+        if (state.view === "assess") return;
+        drawerPanel.innerHTML = `
+          <div class="card-header">
+            <h2>Reference Card</h2>
+            <button id="drawer-close" class="btn btn-sm" type="button">Close</button>
+          </div>
+          <p class="muted" style="font-size:0.88rem;">Read-only study sheet (automatically hidden during Practice Checks and Tests).</p>
+          <div id="ref-sections"></div>
+        `;
+        const wrap = drawerPanel.querySelector("#ref-sections");
+        LessonsData.referenceCard.forEach((sec) => {
+          const block = document.createElement("div");
+          block.className = "prompt-box";
+          block.innerHTML = `<h3 style="margin-bottom:0.5rem;">${sec.title}</h3>`;
+          sec.items.forEach((it) => {
+            const row = document.createElement("div");
+            row.style.marginBottom = "0.55rem";
+            row.innerHTML = `<div class="muted" style="font-size:0.8rem; font-weight:600;">${it.label}</div><div class="ref-m"></div>`;
+            Widgets.renderMath(row.querySelector(".ref-m"), it.latex, false);
+            block.append(row);
+          });
+          wrap.append(block);
+        });
+        drawerPanel.querySelector("#drawer-close").addEventListener("click", closeDrawer);
+        drawerBackdrop.classList.remove("hidden");
+      }
+
+      function openRefresherDrawer(skillId) {
+        const ref = Engine.getRefresher(skillId);
+        drawerPanel.innerHTML = `
+          <div class="card-header">
+            <h2>Quick Prerequisite Refresher</h2>
+            <button id="drawer-close" class="btn btn-sm" type="button">Close</button>
+          </div>
+          <p class="muted">Reviewing upstream foundations for <strong>${skillId}</strong>:</p>
+          <div id="refresher-list"></div>
+        `;
+        const list = drawerPanel.querySelector("#refresher-list");
+        if (!ref.prereqs.length) {
+          list.innerHTML = `<div class="prompt-box">This is a foundational skill—try Hint 1 or the interactive SVG lab above.</div>`;
+        } else {
+          ref.prereqs.forEach((pr) => {
+            const box = document.createElement("div");
+            box.className = "prompt-box";
+            box.innerHTML = `<div style="margin-bottom:0.4rem;"><span class="badge badge-indigo">${pr.skillId}</span> <strong>${pr.title}</strong></div>
+              <div class="pr-rule" style="margin:0.4rem 0;"></div>
+              <div class="muted" style="font-size:0.82rem;">Example:</div>
+              <div class="pr-ex"></div>`;
+            Widgets.renderMath(box.querySelector(".pr-rule"), pr.keyRuleLatex, false);
+            Widgets.renderMath(box.querySelector(".pr-ex"), pr.miniExampleLatex, false);
+            list.append(box);
+          });
+        }
+        drawerPanel.querySelector("#drawer-close").addEventListener("click", closeDrawer);
+        drawerBackdrop.classList.remove("hidden");
+      }
+
+      // =====================================================================
+      // VIEW 1: TODAY'S SESSION (Adaptive Rolling Weekly Tracker)
+      // =====================================================================
+
+      function renderTodayView() {
+        const meta = Sync.getMeta();
+        const prof = Sync.getProfile();
+        const name = meta.profiles[prof.profileId].name;
+        const active7 = Sync.getRollingActiveDays(prof);
+        const ds = prof.dailySession;
+
+        const pips = Array.from({ length: 5 }, (_, i) => `<div class="consistency-pip ${i < active7 ? "filled" : ""}"></div>`).join("");
+
+        mainEl.innerHTML = `
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <span class="badge badge-teal">Today's Session</span>
+                <h1 style="margin-top:0.35rem;">Welcome back, ${name}</h1>
+              </div>
+              <span class="badge tabular">${active7} / 5 sessions this rolling week</span>
+            </div>
+            <p class="prose muted">Your weekly target adapts to your own pace—aim for 5 calm, focused sessions before your ${meta.checkinDay || "Sunday"} check-in.</p>
+            <div class="consistency-track" aria-label="${active7} of 5 sessions completed this week">${pips}</div>
+          </div>
+
+          <div class="card">
+            <h2 style="margin-bottom:0.85rem;">4-Step Daily Study Path (~35–45 min)</h2>
+            <div class="session-step ${ds.warmupDone ? "done" : ""}">
+              <div>
+                <strong>1. 5-Min Warm-Up</strong>
+                <div class="muted" style="font-size:0.88rem;">Quick Unit 0 fluency facts or spiral review</div>
+              </div>
+              <button class="btn btn-sm ${ds.warmupDone ? "" : "btn-primary"}" id="step-warmup" type="button">${ds.warmupDone ? "Completed" : "Start Unit 0"}</button>
+            </div>
+            <div class="session-step ${ds.conceptDone ? "done" : ""}">
+              <div>
+                <strong>2. Today's Concept (10–15 min)</strong>
+                <div class="muted" style="font-size:0.88rem;">Read the lesson, explore the SVG lab, and finish 2 inline checks</div>
+              </div>
+              <button class="btn btn-sm ${ds.conceptDone ? "" : "btn-primary"}" id="step-concept" type="button">${ds.conceptDone ? "Completed" : "Open Unit 1 Lesson"}</button>
+            </div>
+            <div class="session-step ${ds.masteryRepsDone ? "done" : ""}">
+              <div>
+                <strong>3. Mastery Reps (15 min)</strong>
+                <div class="muted" style="font-size:0.88rem;">Reach 5 consecutive correct or 85% rolling accuracy</div>
+              </div>
+              <button class="btn btn-sm ${ds.masteryRepsDone ? "" : "btn-primary"}" id="step-reps" type="button">${ds.masteryRepsDone ? "Completed" : "Launch Practice"}</button>
+            </div>
+            <div class="session-step ${ds.phoneSprintPrompted ? "done" : ""}">
+              <div>
+                <strong>4. Optional Phone Sprint (5 min)</strong>
+                <div class="muted" style="font-size:0.88rem;">Run a quick mobile drill later today using the sidebar QR</div>
+              </div>
+              <button class="btn btn-sm" id="step-phone" type="button">${ds.phoneSprintPrompted ? "Logged" : "Mark Done"}</button>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <h3>Unit 0: Fluency Skill Check</h3>
+              <p class="muted" style="font-size:0.9rem;">16-item auto-graded Form A Practice Check. Score ≥ 85% to jump straight into Unit 1.</p>
+              <button class="btn btn-primary btn-sm" id="btn-go-u0-check" type="button">Take Unit 0 Practice Check</button>
+            </div>
+            <div class="card">
+              <h3>Unit 1: Signed Numbers & GEMS</h3>
+              <p class="muted" style="font-size:0.9rem;">Directed vector number line, sign-exponent traps, and order of operations.</p>
+              <button class="btn btn-indigo btn-sm" id="btn-go-u1" type="button">Study Unit 1</button>
+            </div>
+          </div>
+        `;
+
+        document.getElementById("step-warmup").addEventListener("click", () => {
+          prof.dailySession.warmupDone = true;
+          Sync.saveProfile(prof);
+          state.view = "unit"; state.activeUnit = 0; state.activeSkill = "U0.S1"; state.unitTab = "lesson";
+          renderApp();
+        });
+        document.getElementById("step-concept").addEventListener("click", () => {
+          prof.dailySession.conceptDone = true;
+          Sync.saveProfile(prof);
+          state.view = "unit"; state.activeUnit = 1; state.activeSkill = "U1.S2"; state.unitTab = "lesson";
+          renderApp();
+        });
+        document.getElementById("step-reps").addEventListener("click", () => {
+          state.view = "unit"; state.activeUnit = 1; state.activeSkill = "U1.S4"; state.unitTab = "practice";
+          renderApp();
+        });
+        document.getElementById("step-phone").addEventListener("click", () => {
+          prof.dailySession.phoneSprintPrompted = !prof.dailySession.phoneSprintPrompted;
+          Sync.saveProfile(prof);
+          renderApp();
+        });
+        document.getElementById("btn-go-u0-check").addEventListener("click", () => {
+          state.view = "assess"; state.assessId = "U0"; state.assessForm = "A"; state.assessPrintMode = false;
+          renderApp();
+        });
+        document.getElementById("btn-go-u1").addEventListener("click", () => {
+          state.view = "unit"; state.activeUnit = 1; state.activeSkill = "U1.S1"; state.unitTab = "lesson";
+          renderApp();
+        });
+      }
+
+      // =====================================================================
+      // VIEW 2: UNIT LESSONS, SVG LABS & MASTERY PRACTICE (Units 0–1)
+      // =====================================================================
+
+      function renderUnitView() {
+        const uData = LessonsData.units[state.activeUnit];
+        const prof = Sync.getProfile();
+        const skills = Engine.SKILL_ORDER.filter((id) => Engine.SKILLS[id].unit === state.activeUnit);
+        if (!skills.includes(state.activeSkill)) state.activeSkill = skills[0];
+
+        mainEl.innerHTML = `
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h1>${uData.title}</h1>
+                <p class="prose muted" style="margin-bottom:0;">${uData.subtitle}</p>
+              </div>
+              <div style="display:flex; gap:0.4rem;">
+                <button class="btn btn-sm ${state.unitTab === "lesson" ? "btn-primary" : ""}" id="tab-lesson" type="button">Lesson & Lab</button>
+                <button class="btn btn-sm ${state.unitTab === "practice" ? "btn-primary" : ""}" id="tab-practice" type="button">Mastery Practice</button>
+              </div>
+            </div>
+            <div class="preset-bar" id="skill-pill-bar" style="margin-top:0.5rem;"></div>
+          </div>
+          <div id="unit-body"></div>
+        `;
+
+        const pillBar = document.getElementById("skill-pill-bar");
+        skills.forEach((sk) => {
+          const st = prof.skills[sk]?.status || "unstarted";
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "preset-pill" + (sk === state.activeSkill ? " active" : "");
+          b.textContent = `${sk}${st === "mastered" ? " ✓" : ""}`;
+          b.addEventListener("click", () => {
+            state.activeSkill = sk;
+            state.practice.problem = null;
+            renderUnitView();
+          });
+          pillBar.append(b);
+        });
+
+        document.getElementById("tab-lesson").addEventListener("click", () => { state.unitTab = "lesson"; renderUnitView(); });
+        document.getElementById("tab-practice").addEventListener("click", () => { state.unitTab = "practice"; state.practice.problem = null; renderUnitView(); });
+
+        const body = document.getElementById("unit-body");
+        if (state.unitTab === "lesson") {
+          renderUnitLessonTab(body, uData);
+        } else {
+          renderPracticeTab(body, state.activeSkill);
+        }
+      }
+
+      function handlePin(payload) {
+        Sync.addPin(payload);
+        showToast("Saved for this week's check-in");
+      }
+
+      function renderUnitLessonTab(body, uData) {
+        const skMeta = Engine.SKILLS[state.activeSkill];
+        const skData = uData.skills[state.activeSkill];
+
+        const intro = document.createElement("div");
+        intro.className = "card";
+        intro.innerHTML = `<span class="badge badge-indigo">${state.activeSkill}</span><h2 style="margin-top:0.35rem;">${skMeta.title}</h2><p class="prose">${skData.summary}</p>`;
+        body.append(intro);
+
+        // Unit SVG Lab
+        const labWrap = document.createElement("div");
+        body.append(labWrap);
+        Widgets.mount(uData.widgetId, labWrap, { onPin: handlePin });
+
+        // Component A / E / B based on sub-skill
+        if (skData.workedExample) {
+          const weWrap = document.createElement("div");
+          body.append(weWrap);
+          Widgets.mountWorkedExample(weWrap, skData.workedExample, { onPin: handlePin });
+        }
+        if (skData.contrastCard) {
+          const ccWrap = document.createElement("div");
+          body.append(ccWrap);
+          Widgets.mountContrastCard(ccWrap, skData.contrastCard, { onPin: handlePin });
+        }
+        if (skData.errorDebugSkill) {
+          const edWrap = document.createElement("div");
+          body.append(edWrap);
+          Widgets.mountErrorDebugger(edWrap, skData.errorDebugSkill, { onPin: handlePin });
+        }
+        if (skData.hasWordScaffold) {
+          const wsWrap = document.createElement("div");
+          body.append(wsWrap);
+          const wsProb = Engine.generate(state.activeSkill, { seed: 4601, mode: "practice" });
+          Widgets.mountWordScaffold(wsWrap, wsProb, { onPin: handlePin });
+        }
+
+        // Component D: Inline Concept Check
+        const icWrap = document.createElement("div");
+        body.append(icWrap);
+        Widgets.mountInlineCheck(icWrap, state.activeSkill, {
+          onPin: handlePin,
+          onRefresher: openRefresherDrawer
+        });
+      }
+
+      function renderPracticeTab(body, skillId) {
+        const prof = Sync.getProfile();
+        const st = prof.skills[skillId] || { status: "unstarted", reps: 0, streak: 0, rollingWindow: [] };
+
+        // Restore or generate problem
+        if (!state.practice.problem || state.practice.problem.skill !== skillId) {
+          const draft = Sync.loadDraft("practice_" + skillId);
+          const seed = draft && draft.seed ? draft.seed : Math.floor(Date.now() % 900000) + 1000;
+          state.practice.problem = Engine.generate(skillId, { seed, mode: "practice" });
+          state.practice.hintTier = 0;
+          state.practice.selectedMulti = new Set();
+          state.practice.startTime = Date.now();
+        }
+        const prob = state.practice.problem;
+        const accPct = st.rollingWindow.length
+          ? Math.round((st.rollingWindow.filter(Boolean).length / st.rollingWindow.length) * 100)
+          : 0;
+
+        body.innerHTML = `
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <span class="badge badge-indigo">${prob.skill}</span>
+                <span class="badge tabular">Streak: ${st.streak || 0}/5</span>
+                <span class="badge tabular">Rolling Accuracy: ${accPct}%</span>
+                <span class="badge ${st.status === "mastered" ? "badge-teal" : ""}">${st.status}</span>
+              </div>
+              <div style="display:flex; gap:0.4rem;">
+                <button id="prac-pin" class="btn btn-sm btn-ghost" type="button">Pin for Check-In</button>
+                <button id="prac-new" class="btn btn-sm" type="button">New Problem</button>
+              </div>
+            </div>
+
+            <div class="prompt-box">
+              <div>${prob.promptText}</div>
+              <div id="prac-prompt-math" class="prompt-math"></div>
+            </div>
+
+            <div id="prac-input-area"></div>
+            <div id="prac-feedback"></div>
+            <div id="prac-hints"></div>
+          </div>
+        `;
+
+        Widgets.renderMath(document.getElementById("prac-prompt-math"), prob.promptLatex, true);
+
+        const inputArea = document.getElementById("prac-input-area");
+        const fbEl = document.getElementById("prac-feedback");
+        const hintsEl = document.getElementById("prac-hints");
+        let inputEl = null;
+
+        function getAnswerValue() {
+          if (prob.inputType === "multi_select") {
+            return state.practice.selectedMulti.size
+              ? Array.from(state.practice.selectedMulti).sort((a, b) => a - b).join(", ")
+              : "none";
+          }
+          return inputEl ? inputEl.value : "";
+        }
+
+        if (prob.inputType === "multi_select") {
+          const row = document.createElement("div");
+          row.className = "multi-select-row";
+          [2, 3, 5, 9, 10].forEach((d) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "divisor-chip" + (state.practice.selectedMulti.has(d) ? " active" : "");
+            b.textContent = String(d);
+            b.addEventListener("click", () => {
+              if (state.practice.selectedMulti.has(d)) state.practice.selectedMulti.delete(d);
+              else state.practice.selectedMulti.add(d);
+              b.classList.toggle("active", state.practice.selectedMulti.has(d));
+            });
+            row.append(b);
+          });
+          inputArea.append(row);
+        } else {
+          // Live KaTeX Preview Echo Strip (05 Section 3B)
+          const preview = document.createElement("div");
+          preview.className = "preview-strip";
+          preview.innerHTML = `<span class="preview-label">Live Math Preview</span><span id="prac-preview-math" class="muted">Type your answer below</span>`;
+          inputArea.append(preview);
+
+          // Dynamic 4-Button Context Keys (05 Section 3A)
+          const ctxKeys = Engine.SKILLS[prob.skill].contextKeys || [];
+          if (ctxKeys.length) {
+            const kr = document.createElement("div");
+            kr.className = "context-key-row";
+            ctxKeys.forEach((k) => {
+              const kb = document.createElement("button");
+              kb.type = "button";
+              kb.className = "context-key-btn";
+              kb.textContent = k;
+              kb.addEventListener("click", () => {
+                if (!inputEl) return;
+                inputEl.value += k === "·" ? " * " : k === "−" ? "-" : k;
+                inputEl.focus();
+                updatePreview();
+              });
+              kr.append(kb);
+            });
+            inputArea.append(kr);
+          }
+
+          const row = document.createElement("div");
+          row.className = "answer-row";
+          inputEl = document.createElement("input");
+          inputEl.type = "text";
+          inputEl.className = "input";
+          inputEl.placeholder = "Enter exact answer...";
+          inputEl.setAttribute("aria-label", "Practice answer input");
+          const savedDraft = Sync.loadDraft("practice_" + skillId);
+          if (savedDraft && savedDraft.seed === prob.seed && savedDraft.raw) {
+            inputEl.value = savedDraft.raw;
+          }
+          inputEl.addEventListener("input", () => {
+            Sync.saveDraft("practice_" + skillId, { seed: prob.seed, raw: inputEl.value });
+            updatePreview();
+          });
+          inputEl.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") submitPractice();
+          });
+          row.append(inputEl);
+          inputArea.append(row);
+
+          function updatePreview() {
+            const target = document.getElementById("prac-preview-math");
+            const val = inputEl.value;
+            if (!val.trim()) {
+              target.className = "muted";
+              target.textContent = "Type your answer below";
+              return;
+            }
+            const tex = Widgets.rawInputToLatex(val);
+            if (tex === null) {
+              target.className = "muted";
+              target.textContent = val;
+            } else {
+              target.className = "";
+              Widgets.renderMath(target, tex, false);
+            }
+          }
+          updatePreview();
+        }
+
+        const ctrl = document.createElement("div");
+        ctrl.style.cssText = "margin-top:0.75rem; display:flex; gap:0.5rem; flex-wrap:wrap;";
+        const checkBtn = document.createElement("button");
+        checkBtn.type = "button";
+        checkBtn.id = "prac-submit";
+        checkBtn.className = "btn btn-primary";
+        checkBtn.textContent = "Check Answer";
+        checkBtn.addEventListener("click", submitPractice);
+
+        const hintBtn = document.createElement("button");
+        hintBtn.type = "button";
+        hintBtn.id = "prac-hint-btn";
+        hintBtn.className = "btn";
+        hintBtn.textContent = "Hint 1 (First Move)";
+        hintBtn.addEventListener("click", () => {
+          state.practice.hintTier = Math.min(3, state.practice.hintTier + 1);
+          renderHints();
+        });
+        ctrl.append(checkBtn, hintBtn);
+        inputArea.append(ctrl);
+
+        function renderHints() {
+          hintsEl.innerHTML = "";
+          const tier = state.practice.hintTier;
+          if (tier >= 1 && prob.hints[0]) {
+            const d = document.createElement("div");
+            d.className = "feedback feedback-needs_simplify";
+            d.textContent = prob.hints[0];
+            hintsEl.append(d);
+          }
+          if (tier >= 2 && prob.hints[1]) {
+            const d = document.createElement("div");
+            d.className = "feedback feedback-needs_simplify";
+            d.textContent = prob.hints[1];
+            hintsEl.append(d);
+          }
+          if (tier >= 3) {
+            const box = document.createElement("div");
+            box.className = "prompt-box";
+            box.style.marginTop = "0.75rem";
+            box.innerHTML = `<strong>Full Solution (Marked Guided — earn mastery on the fresh twin below):</strong>`;
+            prob.steps.forEach((s) => {
+              const line = document.createElement("div");
+              line.className = "step-line";
+              const m = document.createElement("span");
+              Widgets.renderMath(m, s.latex, false);
+              const a = document.createElement("span");
+              a.className = "muted";
+              a.style.fontSize = "0.86rem";
+              a.textContent = s.annotation;
+              line.append(m, a);
+              box.append(line);
+            });
+            const twinBtn = document.createElement("button");
+            twinBtn.type = "button";
+            twinBtn.id = "prac-twin-btn";
+            twinBtn.className = "btn btn-primary btn-sm";
+            twinBtn.textContent = "Load Fresh Twin Problem";
+            twinBtn.addEventListener("click", () => {
+              Sync.recordPracticeResult(prob.skill, false, null, true);
+              state.practice.problem = Engine.generateTwin(prob);
+              state.practice.hintTier = 0;
+              state.practice.selectedMulti.clear();
+              Sync.clearDraft("practice_" + skillId);
+              renderUnitView();
+            });
+            box.append(twinBtn);
+            hintsEl.append(box);
+            hintBtn.disabled = true;
+            hintBtn.textContent = "Full Solution Shown";
+          } else {
+            hintBtn.textContent = tier === 0 ? "Hint 1 (First Move)" : tier === 1 ? "Hint 2 (Halfway Checkpoint)" : "Show Full Solution";
+          }
+        }
+
+        function submitPractice() {
+          const val = getAnswerValue();
+          const res = Engine.grade(prob, val);
+          fbEl.className = "feedback feedback-" + res.status;
+          fbEl.innerHTML = "";
+          fbEl.append(document.createTextNode(res.feedback));
+
+          if (res.status === "correct") {
+            // Record latency on U0.S1 multiplication facts for the 12x12 heatmap
+            if (prob.skill === "U0.S1") {
+              const m = prob.promptLatex.match(/^(\d+)\s*\\times\s*(\d+)$/);
+              if (m) Sync.recordLatency(Number(m[1]), Number(m[2]), Date.now() - state.practice.startTime);
+            }
+            state.practice.consecutiveMisses = 0;
+            Sync.recordPracticeResult(prob.skill, true, null, state.practice.hintTier >= 3);
+            Sync.clearDraft("practice_" + skillId);
+            const nextBtn = document.createElement("button");
+            nextBtn.type = "button";
+            nextBtn.className = "btn btn-primary btn-sm";
+            nextBtn.style.marginLeft = "0.75rem";
+            nextBtn.textContent = "Next Problem";
+            nextBtn.addEventListener("click", () => {
+              state.practice.problem = Engine.generateTwin(prob);
+              state.practice.hintTier = 0;
+              state.practice.selectedMulti.clear();
+              state.practice.startTime = Date.now();
+              renderUnitView();
+            });
+            fbEl.append(nextBtn);
+            updateHeaderAndSidebar();
+          } else if (res.status === "incorrect") {
+            state.practice.consecutiveMisses++;
+            Sync.recordPracticeResult(prob.skill, false, res.misconceptionTag, false);
+            if (state.practice.consecutiveMisses >= 3) {
+              const refLink = document.createElement("button");
+              refLink.type = "button";
+              refLink.id = "prac-refresher-link";
+              refLink.className = "btn btn-sm";
+              refLink.style.marginLeft = "0.65rem";
+              refLink.textContent = "Need a quick refresher?";
+              refLink.addEventListener("click", () => openRefresherDrawer(prob.skill));
+              fbEl.append(refLink);
+            }
+          }
+        }
+
+        document.getElementById("prac-pin").addEventListener("click", () => {
+          handlePin({ skill: prob.skill, seed: prob.seed, mode: "practice", userAns: getAnswerValue(), context: "Mastery Practice" });
+        });
+        document.getElementById("prac-new").addEventListener("click", () => {
+          state.practice.problem = Engine.generateTwin(prob);
+          state.practice.hintTier = 0;
+          state.practice.selectedMulti.clear();
+          Sync.clearDraft("practice_" + skillId);
+          renderUnitView();
+        });
+      }
+
+      // =====================================================================
+      // UNIT 9 DESKTOP-ONLY MINI-CALCULATOR (allowCalculator: true ONLY!)
+      // =====================================================================
+
+      function mountMiniCalculator(container) {
+        let expr = "";
+        const wrap = document.createElement("div");
+        wrap.className = "mini-calc no-print";
+        wrap.setAttribute("data-component", "unit9-mini-calc");
+        wrap.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.4rem;">
+          <span class="badge badge-indigo">Basic Calculator (Allowed Here)</span>
+        </div>
+        <div class="mini-calc-display tabular" aria-live="polite">0</div>
+        <div class="mini-calc-grid"></div>`;
+        const disp = wrap.querySelector(".mini-calc-display");
+        const grid = wrap.querySelector(".mini-calc-grid");
+        const keys = ["7", "8", "9", "/", "4", "5", "6", "*", "1", "2", "3", "-", "0", ".", "√", "+", "C", "⌫", "="];
+        keys.forEach((k) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "mini-calc-btn";
+          b.textContent = k;
+          if (k === "=") b.style.gridColumn = "span 2";
+          b.addEventListener("click", () => {
+            if (k === "C") { expr = ""; disp.textContent = "0"; return; }
+            if (k === "⌫") { expr = expr.slice(0, -1); disp.textContent = expr || "0"; return; }
+            if (k === "√") {
+              const v = Number(expr || disp.textContent);
+              if (Number.isFinite(v) && v >= 0) {
+                expr = String(Math.round(Math.sqrt(v) * 10000) / 10000);
+                disp.textContent = expr;
+              }
+              return;
+            }
+            if (k === "=") {
+              try {
+                if (/^[0-9.+\-*/\s]+$/.test(expr)) {
+                  const res = Function('"use strict"; return (' + expr + ");")();
+                  if (Number.isFinite(res)) {
+                    expr = String(Math.round(res * 10000) / 10000);
+                    disp.textContent = expr;
+                  }
+                }
+              } catch (_) {
+                disp.textContent = "Err";
+                expr = "";
+              }
+              return;
+            }
+            expr += k;
+            disp.textContent = expr;
+          });
+          grid.append(b);
+        });
+        container.append(wrap);
+      }
+
+      // =====================================================================
+      // VIEW 3A: ASSESSMENT SUITE HUB (All 38 Forms)
+      // =====================================================================
+
+      function renderAssessHub() {
+        const prof = Sync.getProfile();
+        const unitRows = Array.from({ length: 10 }, (_, u) => {
+          const id = `U${u}`;
+          const prev = prof.tests[`${id}-A`];
+          const badge = prev ? `<span class="badge badge-teal tabular">Form A: ${prev.score}/${prev.total}</span>` : `<span class="badge">Not taken</span>`;
+          return `<div class="step-line">
+            <div><strong>Unit ${u}</strong> &nbsp; ${badge}</div>
+            <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+              <button class="btn btn-sm btn-primary" data-open-exam="${id}:A" type="button">Form A (Practice Check)</button>
+              <button class="btn btn-sm" data-open-exam="${id}:B" type="button">Form B (PIN)</button>
+              <button class="btn btn-sm" data-open-exam="${id}:C" type="button">Form C (PIN)</button>
+            </div>
+          </div>`;
+        }).join("");
+
+        mainEl.innerHTML = `
+          <div class="card">
+            <span class="badge badge-teal">38 Seeded Assessments</span>
+            <h1 style="margin-top:0.35rem;">Practice Checks, Unit Tests & Cumulative Exams</h1>
+            <p class="prose muted">Form A of every unit opens interactively with auto-grading and skill breakdowns. Forms B, C, Cumulative Check-Ins, and the 30-item Cumulative Final Exam are PIN-locked and print-ready.</p>
+            ${unitRows}
+          </div>
+          <div class="card">
+            <h2>Cumulative Milestones & Algebra I Readiness Final</h2>
+            <div class="step-line">
+              <strong>Cumulative Check-In 1 (Units 1–3, 18 items)</strong>
+              <div style="display:flex; gap:0.35rem;">
+                <button class="btn btn-sm" data-open-exam="CI1:A" type="button">Form A (PIN)</button>
+                <button class="btn btn-sm" data-open-exam="CI1:B" type="button">Form B (PIN)</button>
+              </div>
+            </div>
+            <div class="step-line">
+              <strong>Cumulative Check-In 2 (Units 4–6 + Spiral, 18 items)</strong>
+              <div style="display:flex; gap:0.35rem;">
+                <button class="btn btn-sm" data-open-exam="CI2:A" type="button">Form A (PIN)</button>
+                <button class="btn btn-sm" data-open-exam="CI2:B" type="button">Form B (PIN)</button>
+              </div>
+            </div>
+            <div class="step-line">
+              <strong>Cumulative Check-In 3 (Units 7–9 + Spiral, 18 items)</strong>
+              <div style="display:flex; gap:0.35rem;">
+                <button class="btn btn-sm" data-open-exam="CI3:A" type="button">Form A (PIN)</button>
+                <button class="btn btn-sm" data-open-exam="CI3:B" type="button">Form B (PIN)</button>
+              </div>
+            </div>
+            <div class="step-line">
+              <strong>Cumulative Final Exam (30 items, Domains A–E Readiness Rubric)</strong>
+              <div style="display:flex; gap:0.35rem;">
+                <button class="btn btn-sm btn-indigo" data-open-exam="FINAL:A" type="button">Form A (PIN)</button>
+                <button class="btn btn-sm btn-indigo" data-open-exam="FINAL:B" type="button">Form B (PIN)</button>
+              </div>
+            </div>
+          </div>
+        `;
+
+        mainEl.querySelectorAll("[data-open-exam]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const [id, form] = btn.dataset.openExam.split(":");
+            state.view = "assess";
+            state.assessId = id;
+            state.assessForm = form;
+            state.assessPrintMode = false;
+            state.assessShowKey = false;
+            renderApp();
+          });
+        });
+      }
+
+      // =====================================================================
+      // VIEW 3: INTERACTIVE FORM A PRACTICE CHECK & PIN-LOCKED PRINT SUITE
+      // =====================================================================
+
+      function renderAssessView() {
+        const exam = Engine.generateAssessment(state.assessId, state.assessForm);
+
+        // Mentor PIN gate for Forms B, C, and Keys
+        if (exam.pinLocked && !Sync.isMentorUnlocked()) {
+          mainEl.innerHTML = `
+            <div class="card" style="max-width:480px; margin:2rem auto;">
+              <span class="badge badge-indigo">Mentor PIN Required</span>
+              <h2 style="margin-top:0.4rem;">${exam.title}</h2>
+              <p class="muted">Forms B & C and Printable Answer Keys are locked behind the Mentor PIN (auto-locks when this tab closes).</p>
+              <div class="answer-row" style="margin-top:0.75rem;">
+                <input id="pin-input" class="input" type="password" placeholder="Enter Mentor PIN (default: 2026)" aria-label="Mentor PIN">
+                <button id="pin-submit" class="btn btn-primary" type="button">Unlock</button>
+              </div>
+              <div id="pin-err"></div>
+            </div>
+          `;
+          const tryUnlock = async () => {
+            const ok = await Sync.unlockMentor(document.getElementById("pin-input").value);
+            if (ok) {
+              renderAssessView();
+            } else {
+              const e = document.getElementById("pin-err");
+              e.className = "feedback feedback-incorrect";
+              e.textContent = "Incorrect Mentor PIN.";
+            }
+          };
+          document.getElementById("pin-submit").addEventListener("click", tryUnlock);
+          document.getElementById("pin-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter") tryUnlock(); });
+          return;
+        }
+
+        // Interactive Form A Practice Check (default for unlocked Form A unless Print Blank toggled)
+        if (!exam.pinLocked && !state.assessPrintMode) {
+          renderInteractiveFormA(exam);
+        } else {
+          renderPrintableAssessment(exam);
+        }
+      }
+
+      function renderInteractiveFormA(exam) {
+        const draftKeyName = `exam_${exam.id}_${exam.form}`;
+        const answers = Sync.loadDraft(draftKeyName) || {};
+
+        mainEl.innerHTML = `
+          <div class="card no-print">
+            <div class="card-header">
+              <div>
+                <span class="badge badge-teal">Interactive Practice Check</span>
+                <h1 style="margin-top:0.3rem;">${exam.title}</h1>
+              </div>
+              <button id="btn-print-blank" class="btn btn-sm" type="button">Print Blank Copy</button>
+            </div>
+            <p class="prose muted">Your answers auto-save after every entry. Submit when finished for an immediate skill-by-skill score breakdown. (Reference Card is hidden during Practice Checks.)</p>
+          </div>
+          <div id="forma-items"></div>
+          <div class="card no-print" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+            <button id="btn-clear-forma" class="btn btn-sm" type="button">Clear Answers</button>
+            <button id="btn-submit-forma" class="btn btn-primary" type="button">Submit & Grade Practice Check</button>
+          </div>
+          <div id="forma-results"></div>
+        `;
+
+        const wrap = document.getElementById("forma-items");
+        exam.items.forEach((item) => {
+          const p = item.problem;
+          const card = document.createElement("div");
+          card.className = "card";
+          card.innerHTML = `
+            <div class="card-header">
+              <strong>Item ${item.itemNumber}</strong>
+              <div style="display:flex; gap:0.35rem;">
+                ${p.allowCalculator ? '<span class="badge badge-indigo">Calculator Allowed</span>' : ""}
+                <span class="badge">${item.skill}</span>
+              </div>
+            </div>
+            <div>${p.promptText}</div>
+            <div class="prompt-math" id="fa-m-${item.itemNumber}"></div>
+            ${p.embedGrid ? `<div class="embed-grid-box">${Widgets.renderPrintCoordGrid({ size: 220 })}</div>` : ""}
+            <div id="fa-in-${item.itemNumber}" style="margin-top:0.7rem;"></div>
+            <div id="fa-calc-${item.itemNumber}"></div>
+            <div id="fa-fb-${item.itemNumber}"></div>
+          `;
+          wrap.append(card);
+          Widgets.renderMath(card.querySelector(`#fa-m-${item.itemNumber}`), p.promptLatex, true);
+          if (p.allowCalculator) {
+            mountMiniCalculator(card.querySelector(`#fa-calc-${item.itemNumber}`));
+          }
+
+          const inWrap = card.querySelector(`#fa-in-${item.itemNumber}`);
+          if (p.inputType === "choice4" && p.choices) {
+            const cg = document.createElement("div");
+            cg.className = "choice-grid";
+            p.choices.forEach((c) => {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "choice-tile" + (answers[item.itemNumber] === c.id ? " selected" : "");
+              btn.innerHTML = `<span class="badge">${c.id}</span><span class="ch-m"></span>`;
+              Widgets.renderMath(btn.querySelector(".ch-m"), c.latex, false);
+              btn.addEventListener("click", () => {
+                answers[item.itemNumber] = c.id;
+                Sync.saveDraft(draftKeyName, answers);
+                cg.querySelectorAll(".choice-tile").forEach((t) => t.classList.remove("selected"));
+                btn.classList.add("selected");
+              });
+              cg.append(btn);
+            });
+            inWrap.append(cg);
+          } else {
+            const inp = document.createElement("input");
+            inp.type = "text";
+            inp.className = "input";
+            inp.style.width = "100%";
+            inp.placeholder = p.inputType === "multi_select" ? "e.g., 2, 3, 5 or none" : "Enter exact answer...";
+            inp.value = answers[item.itemNumber] || "";
+            inp.addEventListener("input", () => {
+              answers[item.itemNumber] = inp.value;
+              Sync.saveDraft(draftKeyName, answers);
+            });
+            inWrap.append(inp);
+          }
+        });
+
+        document.getElementById("btn-print-blank").addEventListener("click", () => {
+          state.assessPrintMode = true;
+          state.assessShowKey = false;
+          renderAssessView();
+        });
+        document.getElementById("btn-clear-forma").addEventListener("click", () => {
+          Sync.clearDraft(draftKeyName);
+          renderAssessView();
+        });
+        document.getElementById("btn-submit-forma").addEventListener("click", () => {
+          let score = 0;
+          const bySkill = {};
+          exam.items.forEach((item) => {
+            const raw = answers[item.itemNumber] || "";
+            const g = Engine.grade(item.problem, raw);
+            const ok = g.status === "correct";
+            if (ok) score++;
+            if (!bySkill[item.skill]) bySkill[item.skill] = { ok: 0, total: 0 };
+            bySkill[item.skill].total++;
+            if (ok) bySkill[item.skill].ok++;
+
+            const fb = document.getElementById(`fa-fb-${item.itemNumber}`);
+            fb.className = "feedback feedback-" + g.status;
+            fb.innerHTML = ok
+              ? "Correct!"
+              : `${g.feedback} &nbsp;<strong>Expected:</strong> <span class="exp-m"></span>`;
+            if (!ok) Widgets.renderMath(fb.querySelector(".exp-m"), item.answerLatex, false);
+          });
+
+          Sync.recordTestScore(`${exam.id}-${exam.form}`, score, exam.items.length);
+          const pct = Math.round((score / exam.items.length) * 100);
+          const resDiv = document.getElementById("forma-results");
+          resDiv.className = "card";
+          const rows = Object.entries(bySkill)
+            .map(([sk, s]) => `<div class="step-line"><span><strong>${sk}</strong> — ${Engine.SKILLS[sk].title}</span><span class="badge ${s.ok === s.total ? "badge-teal" : "badge-amber"} tabular">${s.ok}/${s.total}</span></div>`)
+            .join("");
+          resDiv.innerHTML = `
+            <div class="card-header">
+              <h2>Practice Check Score: ${score} / ${exam.items.length} (${pct}%)</h2>
+              <span class="badge ${pct >= 85 ? "badge-teal" : "badge-amber"}">${pct >= 85 ? "Ready to Advance" : "Review Flagged Skills"}</span>
+            </div>
+            ${rows}
+          `;
+          resDiv.scrollIntoView({ behavior: "smooth" });
+        });
+      }
+
+      function renderPrintableAssessment(exam) {
+        const meta = Sync.getMeta();
+        const activeName = meta.profiles[meta.activeProfile].name;
+
+        mainEl.innerHTML = `
+          <div class="card no-print">
+            <div class="card-header">
+              <div>
+                <span class="badge badge-indigo">Print Assessment View</span>
+                <h2 style="margin-top:0.3rem;">${exam.title}</h2>
+              </div>
+              <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                ${!exam.pinLocked ? '<button id="btn-back-interactive" class="btn btn-sm" type="button">Back to Interactive Form A</button>' : ""}
+                <button id="btn-toggle-key" class="btn btn-sm btn-indigo" type="button">${state.assessShowKey ? "Hide Answer Key" : "Show Mentor Answer Key"}</button>
+                <button id="btn-do-print" class="btn btn-sm btn-primary" type="button">Print / Save PDF</button>
+              </div>
+            </div>
+            <p class="muted" style="margin-bottom:0; font-size:0.88rem;">Printing automatically forces pure white paper (#ffffff) and pure black ink (#000000) even when Dark Mode is enabled.</p>
+          </div>
+
+          <section class="card" id="print-sheet">
+            <div class="print-header">
+              <div>
+                <h1 style="margin-bottom:0.2rem;">${exam.title}${state.assessShowKey ? " — ANSWER KEY" : ""}</h1>
+                <div class="muted" style="font-size:0.88rem;">Seed: ${exam.seedString} &nbsp;|&nbsp; No Calculator</div>
+              </div>
+              <div style="font-size:0.95rem;">
+                <strong>Name:</strong> ${state.assessShowKey ? "MENTOR KEY" : "______________________"} &nbsp;&nbsp;
+                <strong>Date:</strong> ____________ &nbsp;&nbsp;
+                <strong>Score:</strong> ____ / ${exam.items.length}
+              </div>
+            </div>
+            <div class="print-grid" id="print-items-grid"></div>
+            <div id="print-rubric-wrap"></div>
+          </section>
+        `;
+
+        const grid = document.getElementById("print-items-grid");
+        exam.items.forEach((item) => {
+          const p = item.problem;
+          const div = document.createElement("div");
+          div.className = "print-item";
+          div.innerHTML = `
+            <div style="display:flex; justify-content:space-between; margin-bottom:0.35rem;">
+              <strong>${item.itemNumber}. ${p.allowCalculator ? '<span class="badge badge-indigo">Calc OK</span>' : ""}</strong>
+              <span class="muted" style="font-size:0.78rem;">[${item.skill}${exam.id === "FINAL" ? " · Domain " + item.readinessDomain : ""}]</span>
+            </div>
+            <div style="font-size:0.92rem;">${p.promptText}</div>
+            <div class="prompt-math" id="pr-m-${item.itemNumber}"></div>
+            ${p.embedGrid ? `<div class="embed-grid-box">${Widgets.renderPrintCoordGrid({ size: 210 })}</div>` : ""}
+            <div id="pr-calc-${item.itemNumber}"></div>
+            ${state.assessShowKey
+              ? `<div style="margin-top:0.5rem; border-top:1px dashed var(--border-subtle); padding-top:0.4rem;"><strong>Answer:</strong> <span id="pr-k-${item.itemNumber}"></span></div>`
+              : `<div class="print-workspace"></div>`
+            }
+          `;
+          grid.append(div);
+          Widgets.renderMath(div.querySelector(`#pr-m-${item.itemNumber}`), p.promptLatex, false);
+          if (p.allowCalculator && !state.assessShowKey) {
+            mountMiniCalculator(div.querySelector(`#pr-calc-${item.itemNumber}`));
+          }
+          if (state.assessShowKey) {
+            Widgets.renderMath(div.querySelector(`#pr-k-${item.itemNumber}`), item.answerLatex, false);
+          }
+        });
+
+        // Print 5 Algebra I Readiness Domains (A-E) Rubric on Final Exam Answer Key
+        if (exam.id === "FINAL" && exam.domainMap) {
+          const rw = document.getElementById("print-rubric-wrap");
+          const rows = Object.entries(exam.domainMap)
+            .map(([k, d]) => `<tr><td><strong>Domain ${k}</strong></td><td>${d.name}</td><td>${d.units}</td><td>Items ${d.items[0]}–${d.items[d.items.length - 1]} (${d.items.length})</td></tr>`)
+            .join("");
+          rw.innerHTML = `
+            <div style="margin-top:1.25rem; break-inside:avoid;">
+              <h3>Algebra I Readiness Domains (A–E) & Placement Rubric</h3>
+              <table class="rubric-table">
+                <thead><tr><th>Domain</th><th>Focus</th><th>Units</th><th>Items</th></tr></thead>
+                <tbody>${rows}</tbody>
+              </table>
+              <p style="font-size:0.86rem; margin-top:0.6rem;">
+                <strong>Algebra I Ready:</strong> ${exam.readinessRubric.ready}<br>
+                <strong>Conditional Ready:</strong> ${exam.readinessRubric.conditional}<br>
+                <strong>Targeted Review:</strong> ${exam.readinessRubric.review}
+              </p>
+            </div>
+          `;
+        }
+
+        const backBtn = document.getElementById("btn-back-interactive");
+        if (backBtn) {
+          backBtn.addEventListener("click", () => { state.assessPrintMode = false; renderAssessView(); });
+        }
+        document.getElementById("btn-toggle-key").addEventListener("click", () => {
+          state.assessShowKey = !state.assessShowKey;
+          renderPrintableAssessment(exam);
+        });
+        document.getElementById("btn-do-print").addEventListener("click", () => window.print());
+      }
+
+      // =====================================================================
+      // VIEW 4: MENTOR VIEW (PIN-Protected)
+      // =====================================================================
+
+      function renderMentorView() {
+        if (!Sync.isMentorUnlocked()) {
+          mainEl.innerHTML = `
+            <div class="card" style="max-width:480px; margin:2rem auto;">
+              <span class="badge badge-indigo">Mentor View</span>
+              <h2 style="margin-top:0.35rem;">Enter Mentor PIN</h2>
+              <p class="muted">Unlocks weekly pulse summaries, pinned question reconstruction, dual setup links, and Answer Keys for this browser tab only.</p>
+              <div class="answer-row">
+                <input id="m-pin" class="input" type="password" placeholder="Default PIN: 2026" aria-label="Mentor PIN">
+                <button id="m-unlock" class="btn btn-primary" type="button">Unlock</button>
+              </div>
+              <div id="m-pin-err"></div>
+            </div>
+          `;
+          const go = async () => {
+            if (await Sync.unlockMentor(document.getElementById("m-pin").value)) {
+              renderMentorView();
+            } else {
+              const e = document.getElementById("m-pin-err");
+              e.className = "feedback feedback-incorrect";
+              e.textContent = "Incorrect PIN.";
+            }
+          };
+          document.getElementById("m-unlock").addEventListener("click", go);
+          document.getElementById("m-pin").addEventListener("keydown", (ev) => { if (ev.key === "Enter") go(); });
+          return;
+        }
+
+        const meta = Sync.getMeta();
+        const pA = Sync.getProfile("sisterA");
+        const pB = Sync.getProfile("sisterB");
+        const codeA = Sync.exportCode("sisterA");
+        const codeB = Sync.exportCode("sisterB");
+
+        const summarize = (p, label) => {
+          const mastered = Object.values(p.skills).filter((s) => s.status === "mastered").length;
+          const active7 = Sync.getRollingActiveDays(p);
+          return `<div class="prompt-box" style="margin:0;">
+            <strong>${label}</strong>
+            <div class="tabular" style="font-size:0.9rem; margin-top:0.35rem;">Active Days (7d): <strong>${active7}/5</strong> &nbsp;|&nbsp; Mastered: <strong>${mastered}/51</strong> &nbsp;|&nbsp; Pins: <strong>${p.pins.length}</strong></div>
+          </div>`;
+        };
+
+        const allPins = [...pA.pins.map((x) => ({ ...x, who: meta.profiles.sisterA.name })), ...pB.pins.map((x) => ({ ...x, who: meta.profiles.sisterB.name }))]
+          .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
+          .slice(0, 15);
+
+        mainEl.innerHTML = `
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <span class="badge badge-indigo">Mentor Dashboard (Unlocked)</span>
+                <h1 style="margin-top:0.3rem;">Weekly Check-In Pulse</h1>
+              </div>
+              <button id="m-lock-btn" class="btn btn-sm" type="button">Lock Mentor View</button>
+            </div>
+            <div class="grid-2">${summarize(pA, meta.profiles.sisterA.name)}${summarize(pB, meta.profiles.sisterB.name)}</div>
+          </div>
+
+          <div class="card">
+            <h2>Pinned Questions Queue</h2>
+            <div id="m-pins-list"></div>
+          </div>
+
+          <div class="card">
+            <h2>Dual Device Setup Links & Offline QRs (?sync=)</h2>
+            <p class="muted" style="font-size:0.88rem;">Generate tailored Windows PC and Phone setup links locally. Never commit your Apps Script URL to GitHub.</p>
+            <div class="grid-2" style="margin-bottom:0.65rem;">
+              <input id="m-webhook" class="input" type="url" value="${meta.webhookUrl || ""}" placeholder="https://script.google.com/macros/s/.../exec">
+              <input id="m-token" class="input" type="text" value="${meta.familyToken || ""}" placeholder="FAMILY_TOKEN (optional)">
+            </div>
+            <button id="m-gen-links" class="btn btn-primary btn-sm" type="button">Generate Setup Links & QRs</button>
+            <div id="m-links-out" style="margin-top:0.85rem;"></div>
+          </div>
+
+          <div class="card">
+            <h2>PA2 Sync Code Export & Import (Offline Merge / Wipe Recovery)</h2>
+            <div class="grid-2" style="margin-bottom:0.85rem;">
+              <div class="prompt-box" style="margin:0;">
+                <strong>${meta.profiles.sisterA.name} Code:</strong>
+                <div style="font-family:var(--font-mono); font-size:0.78rem; word-break:break-all; margin:0.35rem 0;">${codeA}</div>
+              </div>
+              <div class="prompt-box" style="margin:0;">
+                <strong>${meta.profiles.sisterB.name} Code:</strong>
+                <div style="font-family:var(--font-mono); font-size:0.78rem; word-break:break-all; margin:0.35rem 0;">${codeB}</div>
+              </div>
+            </div>
+            <div class="answer-row">
+              <input id="m-pa2-in" class="input" type="text" placeholder="Paste PA2-... Sync Code">
+              <button id="m-pa2-merge" class="btn btn-sm btn-primary" type="button">Merge</button>
+              <button id="m-pa2-restore" class="btn btn-sm" type="button">Restore</button>
+            </div>
+            <div id="m-pa2-msg"></div>
+          </div>
+        `;
+
+        const pinsList = document.getElementById("m-pins-list");
+        if (!allPins.length) {
+          pinsList.innerHTML = `<p class="muted">No pinned questions yet.</p>`;
+        } else {
+          allPins.forEach((pin) => {
+            const row = document.createElement("div");
+            row.className = "step-line";
+            row.innerHTML = `<div><strong>${pin.who}</strong> &middot; <span class="badge">${pin.skill}:${pin.seed}</span> <span class="muted">${pin.context}${pin.userAns ? " (Attempt: " + pin.userAns + ")" : ""}</span></div>`;
+            const openBtn = document.createElement("button");
+            openBtn.type = "button";
+            openBtn.className = "btn btn-sm btn-indigo";
+            openBtn.textContent = "Open Review";
+            openBtn.addEventListener("click", () => openReviewOverlay({ skill: pin.skill, seed: pin.seed, mode: pin.mode, variant: pin.variant, userAns: pin.userAns }));
+            row.append(openBtn);
+            pinsList.append(row);
+          });
+        }
+
+        document.getElementById("m-lock-btn").addEventListener("click", () => {
+          Sync.lockMentor();
+          showToast("Mentor View locked");
+          renderMentorView();
+        });
+
+        document.getElementById("m-gen-links").addEventListener("click", () => {
+          const out = document.getElementById("m-links-out");
+          try {
+            const links = Sync.buildSetupLinks(document.getElementById("m-webhook").value, document.getElementById("m-token").value);
+            out.innerHTML = `
+              <div class="grid-2">
+                <div class="qr-card">
+                  <strong>Windows PC Link</strong>
+                  <div class="qr-frame" style="margin:0.5rem 0;">${QrSvg.encode(links.desktopUrl, { size: 132 })}</div>
+                  <input class="input" type="text" readonly value="${links.desktopUrl}" style="width:100%; font-size:0.76rem;">
+                </div>
+                <div class="qr-card">
+                  <strong>Phone Drill Link</strong>
+                  <div class="qr-frame" style="margin:0.5rem 0;">${QrSvg.encode(links.phoneUrl, { size: 132 })}</div>
+                  <input class="input" type="text" readonly value="${links.phoneUrl}" style="width:100%; font-size:0.76rem;">
+                </div>
+              </div>
+            `;
+          } catch (err) {
+            out.innerHTML = `<div class="feedback feedback-incorrect">${err.message}</div>`;
+          }
+        });
+
+        const handlePa2 = (mode) => {
+          const msg = document.getElementById("m-pa2-msg");
+          try {
+            const res = Sync.importCode(document.getElementById("m-pa2-in").value, mode);
+            msg.className = "feedback feedback-correct";
+            msg.textContent = `${mode === "merge" ? "Merged" : "Restored"} ${res.restoredSkills} skills into ${res.profileId}.`;
+            updateHeaderAndSidebar();
+          } catch (err) {
+            msg.className = "feedback feedback-incorrect";
+            msg.textContent = err.message;
+          }
+        };
+        document.getElementById("m-pa2-merge").addEventListener("click", () => handlePa2("merge"));
+        document.getElementById("m-pa2-restore").addEventListener("click", () => handlePa2("restore"));
+      }
+
+      // =====================================================================
+      // MAIN ROUTER & EVENT WIRING
+      // =====================================================================
+
+      function renderApp() {
+        updateThemeUi();
+        updateHeaderAndSidebar();
+        if (state.view === "today") renderTodayView();
+        else if (state.view === "unit") renderUnitView();
+        else if (state.view === "assess-hub") renderAssessHub();
+        else if (state.view === "assess") renderAssessView();
+        else if (state.view === "mentor") renderMentorView();
+      }
+
+      document.getElementById("btn-theme-toggle").addEventListener("click", () => {
+        Sync.toggleTheme();
+        updateThemeUi();
+      });
+
+      document.getElementById("btn-switch-profile").addEventListener("click", () => {
+        Sync.switchProfile();
+        state.practice.problem = null;
+        showToast("Switched active profile to " + Sync.getMeta().profiles[Sync.getMeta().activeProfile].name);
+        renderApp();
+      });
+
+      refBtn.addEventListener("click", openReferenceDrawer);
+
+      document.getElementById("btn-mentor-view").addEventListener("click", () => {
+        state.view = "mentor";
+        sidebarEl.classList.remove("open");
+        renderApp();
+      });
+
+      document.getElementById("btn-menu").addEventListener("click", () => {
+        sidebarEl.classList.toggle("open");
+      });
+
+      document.querySelectorAll(".nav-item[data-nav]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const nav = btn.dataset.nav;
+          if (nav === "today") {
+            state.view = "today";
+          } else if (nav === "assess-hub") {
+            state.view = "assess-hub";
+          } else if (nav.startsWith("assess:")) {
+            const [, id, form] = nav.split(":");
+            state.view = "assess";
+            state.assessId = id;
+            state.assessForm = form;
+            state.assessPrintMode = false;
+            state.assessShowKey = false;
+          }
+          sidebarEl.classList.remove("open");
+          renderApp();
+        });
+      });
+
+      drawerBackdrop.addEventListener("click", (e) => { if (e.target === drawerBackdrop) closeDrawer(); });
+      modalBackdrop.addEventListener("click", (e) => { if (e.target === modalBackdrop) closeModal(); });
+
+      // Service Worker Registration + Calm Update Banner (05 Section 5D)
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("./service-worker.js", { scope: "./" }).then((reg) => {
+          const showUpdate = (worker) => {
+            const banner = document.getElementById("sw-update-banner");
+            const btn = document.getElementById("sw-reload-btn");
+            if (!banner || !btn) return;
+            banner.classList.remove("hidden");
+            btn.onclick = () => {
+              worker.postMessage({ type: "SKIP_WAITING" });
+              window.location.reload();
+            };
+          };
+          if (reg.waiting) showUpdate(reg.waiting);
+          reg.addEventListener("updatefound", () => {
+            const nw = reg.installing;
+            if (!nw) return;
+            nw.addEventListener("statechange", () => {
+              if (nw.state === "installed" && navigator.serviceWorker.controller) {
+                showUpdate(nw);
+              }
+            });
+          });
+        }).catch(() => {});
+      }
+
+      // Init query params (?sync= and ?review=)
+      const initRes = Sync.initFromQuery();
+      renderApp();
+      if (initRes.syncConnected) {
+        showToast("Weekly check-in sync connected");
+      }
+      if (initRes.review) {
+        openReviewOverlay(initRes.review);
+      } else if (Sync.needsOnboarding()) {
+        showOnboardingModal();
+      }
+    })();
+  </script>
+</body>
+</html>

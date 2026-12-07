@@ -1,0 +1,19 @@
+{
+  "name": "Prealgebra Drills",
+  "short_name": "PA Drills",
+  "description": "5-minute offline mobile fluency drills and Leitner spaced-repetition sprints",
+  "start_url": "./drill.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fafaf9",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%230f766e'/%3E%3Ctext x='96' y='122' text-anchor='middle' font-family='system-ui,sans-serif' font-size='84' font-weight='800' fill='%23ffffff'%3EPA%3C/text%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

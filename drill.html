@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Prealgebra Drills</title>
+  <link rel="manifest" href="./manifest-drill.json">
+  <meta name="theme-color" content="#0f766e">
+  <script>
+    // Anti-flicker synchronous theme init — Light Mode default always (05 Section 5A)
+    (function () {
+      try {
+        var t = localStorage.getItem("pa_theme_v1");
+        document.documentElement.dataset.theme = t === "dark" ? "dark" : "light";
+      } catch (_) {
+        document.documentElement.dataset.theme = "light";
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="./assets/katex/katex.min.css">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="drill-shell">
+    <!-- Compact Header -->
+    <header class="drill-header">
+      <div id="drill-profile-pill" class="profile-pill profile-sisterA" aria-live="polite">
+        <span id="drill-profile-name">Learner 1</span>
+        <button id="drill-switch-btn" class="profile-switch-btn" type="button">Switch</button>
+      </div>
+      <div style="display:flex; gap:0.35rem; align-items:center;">
+        <button id="drill-sync-btn" class="btn btn-sm" type="button" aria-label="Export Sync Code and QR">Sync</button>
+        <button id="drill-theme-btn" class="btn btn-icon btn-ghost" type="button" aria-label="Toggle dark mode" aria-pressed="false">
+          <svg id="drill-theme-icon" class="icon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Single-Scan ?sync= Install App Callout -->
+    <div id="install-callout" class="drill-install-callout hidden" role="region" aria-label="Install App">
+      <span><strong>Tip:</strong> Tap Share &rarr; <em>Add to Home Screen</em> (iOS) or <em>Install App</em> (Android) for offline drills.</span>
+      <button id="dismiss-install" class="btn btn-sm" type="button">Dismiss</button>
+    </div>
+
+    <!-- Leitner Queue & Sprint Toolbar -->
+    <div class="drill-toolbar">
+      <select id="skill-select" class="input input-text" style="min-width:165px; padding:0.35rem 0.55rem; font-size:0.86rem;" aria-label="Choose sub-skill"></select>
+      <div style="display:flex; gap:0.35rem; align-items:center;">
+        <button id="btn-sprint-toggle" class="btn btn-sm btn-indigo" type="button">60s Sprint</button>
+        <button id="btn-hide-timer" class="btn btn-sm" type="button" aria-pressed="false">Hide Timer</button>
+      </div>
+    </div>
+
+    <!-- Sprint Status Bar -->
+    <div id="sprint-bar" class="hidden" style="padding:0 0.85rem 0.35rem; display:flex; justify-content:space-between; align-items:center; font-size:0.86rem;">
+      <span id="sprint-timer-badge" class="badge badge-indigo tabular">60s</span>
+      <span id="sprint-score-badge" class="badge badge-teal tabular">Score: 0</span>
+    </div>
+
+    <!-- Main Drill Stage -->
+    <main class="drill-stage">
+      <div class="card" style="margin-bottom:0; padding:0.95rem 1rem;">
+        <div class="card-header" style="margin-bottom:0.5rem;">
+          <div>
+            <span id="drill-skill-badge" class="badge badge-indigo">U0.S1</span>
+            <span id="drill-box-badge" class="badge tabular">Box 1</span>
+            <span id="drill-streak-badge" class="badge badge-teal tabular">Streak 0</span>
+          </div>
+          <button id="drill-pin-btn" class="btn btn-sm btn-ghost" type="button" aria-label="Pin for Check-In">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+            <span>Pin</span>
+          </button>
+        </div>
+
+        <div id="drill-prompt-text" style="font-size:0.95rem;"></div>
+        <div id="drill-prompt-math" class="prompt-math" style="text-align:center; padding:0.5rem 0;"></div>
+      </div>
+
+      <!-- Choice4 or Multi-Select Area -->
+      <div id="drill-choice-area" class="hidden"></div>
+
+      <!-- Live KaTeX Preview + Custom Display Field (Suppresses Native Keyboard) -->
+      <div id="drill-keypad-display-wrap">
+        <div class="preview-strip">
+          <span class="preview-label">Preview</span>
+          <span id="drill-preview-math" class="muted">Tap keys below</span>
+        </div>
+        <div id="drill-display" class="drill-display-field" role="textbox" aria-readonly="true" aria-live="polite" aria-label="Math answer display">
+          <span id="drill-raw-text" class="muted">Enter answer...</span>
+        </div>
+      </div>
+
+      <div id="drill-feedback"></div>
+    </main>
+
+    <!-- Fixed Bottom Math Keypad with Safe-Area Padding -->
+    <section id="drill-keypad-dock" class="drill-keypad-dock" aria-label="Math Keypad">
+      <div id="drill-context-row" class="drill-context-row"></div>
+      <div id="drill-core-grid" class="drill-core-grid"></div>
+    </section>
+  </div>
+
+  <!-- Offline Sync Code / QR Modal -->
+  <div id="drill-modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="drill-modal-card" class="modal-card"></div>
+  </div>
+
+  <div id="sw-update-banner" class="sw-banner hidden" role="status">
+    <span>Update available</span>
+    <button id="sw-reload-btn" class="btn btn-sm btn-primary" type="button">Tap to reload</button>
+  </div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Local Offline Scripts -->
+  <script src="./assets/katex/katex.min.js"></script>
+  <script src="./vendor/qr-svg.min.js"></script>
+  <script src="./engine.js"></script>
+  <script src="./sync.js"></script>
+  <script src="./widgets.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      const state = {
+        skillId: "U0.S1",
+        problem: null,
+        rawInput: "",
+        selectedMulti: new Set(),
+        sprintActive: false,
+        hideTimer: false,
+        sprintLeft: 60,
+        sprintCorrect: 0,
+        sprintAttempts: 0,
+        sprintTimerId: null
+      };
+
+      function showToast(msg) {
+        const t = document.getElementById("toast");
+        t.textContent = msg;
+        t.classList.remove("hidden");
+        clearTimeout(t._timer);
+        t._timer = setTimeout(() => t.classList.add("hidden"), 2600);
+      }
+
+      function updateThemeUi() {
+        const theme = Sync.getTheme();
+        document.documentElement.dataset.theme = theme;
+        const btn = document.getElementById("drill-theme-btn");
+        btn.setAttribute("aria-pressed", String(theme === "dark"));
+        document.getElementById("drill-theme-icon").innerHTML =
+          theme === "dark"
+            ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>'
+            : '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>';
+      }
+
+      function updateProfileUi() {
+        const meta = Sync.getMeta();
+        const pid = meta.activeProfile;
+        const pill = document.getElementById("drill-profile-pill");
+        pill.className = "profile-pill profile-" + pid;
+        document.getElementById("drill-profile-name").textContent = meta.profiles[pid].name;
+      }
+
+      // Leitner Spaced-Repetition Selector: pick lowest Box / due skill
+      function pickNextLeitnerSkill() {
+        const prof = Sync.getProfile();
+        const scored = Engine.SKILL_ORDER.map((id) => {
+          const st = prof.skills[id];
+          const box = st ? st.leitnerBox || 1 : 1;
+          const started = st && st.reps > 0 ? 0 : 1;
+          return { id, priority: box * 10 + started };
+        }).sort((a, b) => a.priority - b.priority);
+        return scored[0].id;
+      }
+
+      function populateSkillSelect() {
+        const sel = document.getElementById("skill-select");
+        sel.innerHTML = "";
+        const prof = Sync.getProfile();
+        Engine.SKILL_ORDER.forEach((id) => {
+          const opt = document.createElement("option");
+          const box = prof.skills[id]?.leitnerBox || 1;
+          opt.value = id;
+          opt.textContent = `${id} (Box ${box}) — ${Engine.SKILLS[id].title.slice(0, 26)}`;
+          if (id === state.skillId) opt.selected = true;
+          sel.append(opt);
+        });
+      }
+
+      function updateInputDisplay() {
+        const rawEl = document.getElementById("drill-raw-text");
+        const prevEl = document.getElementById("drill-preview-math");
+        if (!state.rawInput) {
+          rawEl.className = "muted";
+          rawEl.textContent = "Enter answer...";
+          prevEl.className = "muted";
+          prevEl.textContent = "Tap keys below";
+          return;
+        }
+        rawEl.className = "";
+        rawEl.textContent = state.rawInput;
+        const tex = Widgets.rawInputToLatex(state.rawInput);
+        if (tex === null) {
+          prevEl.className = "muted";
+          prevEl.textContent = state.rawInput;
+        } else {
+          prevEl.className = "";
+          Widgets.renderMath(prevEl, tex, false);
+        }
+      }
+
+      function buildKeypad() {
+        const ctxRow = document.getElementById("drill-context-row");
+        const coreGrid = document.getElementById("drill-core-grid");
+        ctxRow.innerHTML = "";
+        coreGrid.innerHTML = "";
+
+        const ctxKeys = (Engine.SKILLS[state.skillId] && Engine.SKILLS[state.skillId].contextKeys) || [];
+        const paddedCtx = ctxKeys.length ? ctxKeys.slice(0, 4) : ["(", ")", "^", "x"];
+        while (paddedCtx.length < 4) paddedCtx.push("");
+
+        paddedCtx.forEach((k) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "kp-btn kp-btn-ctx";
+          b.textContent = k || "—";
+          b.disabled = !k;
+          b.addEventListener("click", () => {
+            if (!k) return;
+            const map = { "·": " * ", "−": "-", "( )": "()", "×10^": " * 10^", "No Solution": "No Solution", "All Real": "All Real Numbers", "Undefined": "Undefined" };
+            if (k === "No Solution" || k === "All Real" || k === "Undefined") {
+              state.rawInput = map[k];
+            } else {
+              state.rawInput += map[k] !== undefined ? map[k] : k;
+            }
+            updateInputDisplay();
+          });
+          ctxRow.append(b);
+        });
+
+        const coreKeys = [
+          "7", "8", "9", "/",
+          "4", "5", "6", "-",
+          "1", "2", "3", ".",
+          "0", "⌫", "Clear", "Submit"
+        ];
+        // Make Submit span 2? Keep clean 4x4 + Submit row
+        coreKeys.slice(0, 14).forEach((k) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "kp-btn";
+          b.textContent = k;
+          b.addEventListener("click", () => {
+            if (k === "⌫") state.rawInput = state.rawInput.slice(0, -1);
+            else state.rawInput += k;
+            updateInputDisplay();
+          });
+          coreGrid.append(b);
+        });
+
+        const clearBtn = document.createElement("button");
+        clearBtn.type = "button";
+        clearBtn.className = "kp-btn";
+        clearBtn.textContent = "Clear";
+        clearBtn.addEventListener("click", () => {
+          state.rawInput = "";
+          updateInputDisplay();
+        });
+
+        const submitBtn = document.createElement("button");
+        submitBtn.type = "button";
+        submitBtn.id = "drill-submit-btn";
+        submitBtn.className = "kp-btn kp-btn-submit";
+        submitBtn.textContent = "Submit";
+        submitBtn.addEventListener("click", () => handleSubmit(state.rawInput));
+
+        coreGrid.append(clearBtn, submitBtn);
+      }
+
+      function loadProblem(nextSeed) {
+        const seed = nextSeed || Math.floor(Date.now() % 900000) + 1000;
+        state.problem = Engine.generate(state.skillId, { seed, mode: "drill" });
+        state.rawInput = "";
+        state.selectedMulti.clear();
+
+        const prof = Sync.getProfile();
+        const st = prof.skills[state.skillId] || { leitnerBox: 1, streak: 0 };
+        document.getElementById("drill-skill-badge").textContent = state.skillId;
+        document.getElementById("drill-box-badge").textContent = `Box ${st.leitnerBox || 1}`;
+        document.getElementById("drill-streak-badge").textContent = `Streak ${st.streak || 0}`;
+        document.getElementById("drill-prompt-text").textContent = state.problem.promptText;
+        Widgets.renderMath(document.getElementById("drill-prompt-math"), state.problem.promptLatex, true);
+        document.getElementById("drill-feedback").innerHTML = "";
+
+        const choiceArea = document.getElementById("drill-choice-area");
+        const kpWrap = document.getElementById("drill-keypad-display-wrap");
+        const kpDock = document.getElementById("drill-keypad-dock");
+
+        if (state.problem.inputType === "choice4" && state.problem.choices) {
+          choiceArea.classList.remove("hidden");
+          kpWrap.classList.add("hidden");
+          kpDock.classList.add("hidden");
+          choiceArea.innerHTML = `<div class="choice-grid" style="grid-template-columns:1fr;"></div>`;
+          const grid = choiceArea.firstChild;
+          state.problem.choices.forEach((c) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "choice-tile";
+            btn.style.minHeight = "52px";
+            btn.innerHTML = `<span class="badge">${c.id}</span><span class="ch-m"></span>`;
+            Widgets.renderMath(btn.querySelector(".ch-m"), c.latex, false);
+            btn.addEventListener("click", () => handleSubmit(c.id));
+            grid.append(btn);
+          });
+        } else if (state.problem.inputType === "multi_select") {
+          choiceArea.classList.remove("hidden");
+          kpWrap.classList.add("hidden");
+          kpDock.classList.add("hidden");
+          choiceArea.innerHTML = `<div class="multi-select-row"></div><button id="ms-submit" class="btn btn-primary" style="width:100%; min-height:46px;" type="button">Submit Divisors</button>`;
+          const row = choiceArea.querySelector(".multi-select-row");
+          [2, 3, 5, 9, 10].forEach((d) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "divisor-chip";
+            b.textContent = String(d);
+            b.addEventListener("click", () => {
+              if (state.selectedMulti.has(d)) state.selectedMulti.delete(d);
+              else state.selectedMulti.add(d);
+              b.classList.toggle("active", state.selectedMulti.has(d));
+            });
+            row.append(b);
+          });
+          choiceArea.querySelector("#ms-submit").addEventListener("click", () => {
+            const val = state.selectedMulti.size ? Array.from(state.selectedMulti).sort((a, b) => a - b).join(", ") : "none";
+            handleSubmit(val);
+          });
+        } else {
+          choiceArea.classList.add("hidden");
+          kpWrap.classList.remove("hidden");
+          kpDock.classList.remove("hidden");
+          buildKeypad();
+          updateInputDisplay();
+        }
+      }
+
+      function handleSubmit(val) {
+        const res = Engine.grade(state.problem, val);
+        const fb = document.getElementById("drill-feedback");
+        fb.className = "feedback feedback-" + res.status;
+        fb.textContent = res.feedback;
+
+        if (res.status === "correct") {
+          Sync.recordPracticeResult(state.skillId, true, null, false);
+          if (state.sprintActive) {
+            state.sprintCorrect++;
+            state.sprintAttempts++;
+            document.getElementById("sprint-score-badge").textContent = `Score: ${state.sprintCorrect}`;
+          }
+          populateSkillSelect();
+          setTimeout(() => {
+            loadProblem(Engine.generateTwin(state.problem).seed);
+          }, 420);
+        } else if (res.status === "incorrect") {
+          Sync.recordPracticeResult(state.skillId, false, res.misconceptionTag, false);
+          if (state.sprintActive) state.sprintAttempts++;
+          populateSkillSelect();
+        }
+      }
+
+      // 60-Second Sprint & Hide Timer Toggle (05 Section 4)
+      function stopSprint(completed) {
+        clearInterval(state.sprintTimerId);
+        state.sprintTimerId = null;
+        state.sprintActive = false;
+        document.getElementById("btn-sprint-toggle").textContent = "60s Sprint";
+        document.getElementById("sprint-bar").classList.add("hidden");
+        if (completed) {
+          const prof = Sync.getProfile();
+          const st = prof.skills[state.skillId];
+          if (st && !state.hideTimer && state.sprintCorrect > (st.bestSprint || 0)) {
+            st.bestSprint = state.sprintCorrect;
+            Sync.saveProfile(prof);
+          }
+          Sync.enqueue({
+            device: "Phone",
+            eventType: "Drill",
+            subSkill: state.skillId,
+            reps: state.sprintAttempts || state.sprintCorrect,
+            accuracy: state.sprintAttempts ? Number((state.sprintCorrect / state.sprintAttempts).toFixed(2)) : 1,
+            topMisconception: state.hideTimer ? "untimed_sprint" : ""
+          });
+          showToast(
+            state.hideTimer
+              ? `Calm sprint complete! ${state.sprintCorrect} correct (untimed).`
+              : `Sprint finished! ${state.sprintCorrect} correct in 60s.`
+          );
+        }
+      }
+
+      function startSprint() {
+        state.sprintActive = true;
+        state.sprintLeft = 60;
+        state.sprintCorrect = 0;
+        state.sprintAttempts = 0;
+        document.getElementById("btn-sprint-toggle").textContent = "Stop Sprint";
+        const bar = document.getElementById("sprint-bar");
+        bar.classList.remove("hidden");
+        updateSprintBar();
+        state.sprintTimerId = setInterval(() => {
+          state.sprintLeft--;
+          updateSprintBar();
+          if (state.sprintLeft <= 0) stopSprint(true);
+        }, 1000);
+      }
+
+      function updateSprintBar() {
+        const tb = document.getElementById("sprint-timer-badge");
+        tb.classList.toggle("hidden", state.hideTimer);
+        tb.textContent = `${state.sprintLeft}s`;
+        document.getElementById("sprint-score-badge").textContent = `Score: ${state.sprintCorrect}`;
+      }
+
+      function openSyncModal() {
+        const meta = Sync.getMeta();
+        const prof = Sync.getProfile();
+        const code = Sync.exportCode(prof.profileId);
+        const mastered = Object.values(prof.skills).filter((s) => s.status === "mastered").length;
+        const card = document.getElementById("drill-modal-card");
+        card.innerHTML = `
+          <div class="card-header">
+            <h2>Offline Sync & Mastery Card</h2>
+            <button id="dm-close" class="btn btn-sm" type="button">Close</button>
+          </div>
+          <div class="qr-card" style="margin-bottom:0.85rem;">
+            <div style="font-weight:700; margin-bottom:0.35rem;">${meta.profiles[prof.profileId].name} &middot; ${mastered}/51 Mastered</div>
+            <div class="qr-frame">${QrSvg.encode(code, { size: 156, ariaLabel: "PA2 Sync Code QR" })}</div>
+            <div style="font-family:var(--font-mono); font-size:0.78rem; word-break:break-all; margin-top:0.5rem;">${code}</div>
+            <button id="dm-copy" class="btn btn-sm btn-primary" style="margin-top:0.55rem;" type="button">Copy Sync Code</button>
+          </div>
+          <div class="muted" style="font-size:0.8rem; text-align:center;">Timestamp: ${new Date().toLocaleString()}</div>
+        `;
+        card.querySelector("#dm-close").addEventListener("click", () => document.getElementById("drill-modal-backdrop").classList.add("hidden"));
+        card.querySelector("#dm-copy").addEventListener("click", () => {
+          if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
+          showToast("PA2 Sync Code copied");
+        });
+        document.getElementById("drill-modal-backdrop").classList.remove("hidden");
+      }
+
+      // Event listeners
+      document.getElementById("drill-theme-btn").addEventListener("click", () => {
+        Sync.toggleTheme();
+        updateThemeUi();
+      });
+
+      document.getElementById("drill-switch-btn").addEventListener("click", () => {
+        Sync.switchProfile();
+        updateProfileUi();
+        populateSkillSelect();
+        loadProblem();
+      });
+
+      document.getElementById("drill-sync-btn").addEventListener("click", openSyncModal);
+
+      document.getElementById("skill-select").addEventListener("change", (e) => {
+        state.skillId = e.target.value;
+        loadProblem();
+      });
+
+      document.getElementById("btn-sprint-toggle").addEventListener("click", () => {
+        if (state.sprintActive) stopSprint(false);
+        else startSprint();
+      });
+
+      document.getElementById("btn-hide-timer").addEventListener("click", (e) => {
+        state.hideTimer = !state.hideTimer;
+        e.currentTarget.setAttribute("aria-pressed", String(state.hideTimer));
+        e.currentTarget.textContent = state.hideTimer ? "Timer Hidden" : "Hide Timer";
+        if (state.sprintActive) updateSprintBar();
+      });
+
+      // Pin for Check-In with &m=drill (05 Section 2D)
+      document.getElementById("drill-pin-btn").addEventListener("click", () => {
+        if (!state.problem) return;
+        Sync.addPin({
+          skill: state.problem.skill,
+          seed: state.problem.seed,
+          mode: "drill",
+          variant: state.problem.variant === "standard" ? "" : state.problem.variant,
+          userAns: state.rawInput,
+          context: "Mobile Drill"
+        });
+        showToast("Saved for this week's check-in (&m=drill)");
+      });
+
+      document.getElementById("dismiss-install").addEventListener("click", () => {
+        document.getElementById("install-callout").classList.add("hidden");
+      });
+
+      document.getElementById("drill-modal-backdrop").addEventListener("click", (e) => {
+        if (e.target.id === "drill-modal-backdrop") e.currentTarget.classList.add("hidden");
+      });
+
+      // Service Worker registration + Update Banner
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("./service-worker.js", { scope: "./" }).then((reg) => {
+          const showUpdate = (worker) => {
+            const banner = document.getElementById("sw-update-banner");
+            const btn = document.getElementById("sw-reload-btn");
+            if (!banner || !btn) return;
+            banner.classList.remove("hidden");
+            btn.onclick = () => {
+              worker.postMessage({ type: "SKIP_WAITING" });
+              window.location.reload();
+            };
+          };
+          if (reg.waiting) showUpdate(reg.waiting);
+          reg.addEventListener("updatefound", () => {
+            const nw = reg.installing;
+            if (!nw) return;
+            nw.addEventListener("statechange", () => {
+              if (nw.state === "installed" && navigator.serviceWorker.controller) showUpdate(nw);
+            });
+          });
+        }).catch(() => {});
+      }
+
+      // Init single-scan ?sync= enrollment + install callout
+      const initRes = Sync.initFromQuery();
+      updateThemeUi();
+      updateProfileUi();
+      if (initRes.syncConnected) {
+        showToast("Weekly check-in sync connected");
+        const isStandalone = window.matchMedia && window.matchMedia("(display-mode: standalone)").matches;
+        if (!isStandalone) {
+          document.getElementById("install-callout").classList.remove("hidden");
+        }
+      }
+
+      state.skillId = pickNextLeitnerSkill();
+      populateSkillSelect();
+      loadProblem();
+    })();
+  </script>
+</body>
+</html>
