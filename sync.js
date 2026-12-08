@@ -9,7 +9,7 @@
   const QUEUE_KEY = "pa_sync_queue_v1";
   const THEME_KEY = "pa_theme_v1";
   const PIN_SESSION_KEY = "pa_mentor_unlocked";
-  const DEFAULT_PIN = "2026";
+  const DEFAULT_PIN = "6377";
   const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
   const STATUS_TO_INT = { unstarted: 0, practicing: 1, guided: 2, mastered: 3 };
   const INT_TO_STATUS = ["unstarted", "practicing", "guided", "mastered"];
@@ -137,7 +137,12 @@
     }
     try {
       const parsed = JSON.parse(raw);
-      return Object.assign(defaultMeta(), parsed);
+      const merged = Object.assign(defaultMeta(), parsed);
+      if (merged.mentorPinHash === syncPinHash("2026")) {
+        merged.mentorPinHash = syncPinHash(DEFAULT_PIN);
+        saveMeta(merged);
+      }
+      return merged;
     } catch (_) {
       const m = defaultMeta();
       saveMeta(m);
