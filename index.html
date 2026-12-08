@@ -114,6 +114,9 @@
   <script src="./engine.js"></script>
   <script src="./sync.js"></script>
   <script src="./lessons-data.js"></script>
+  <script src="./lessons-u0-u2.js"></script>
+  <script src="./lessons-u3-u5.js"></script>
+  <script src="./lessons-u6-u9.js"></script>
   <script src="./widgets.js"></script>
   <script>
     (function () {
@@ -128,6 +131,7 @@
         assessForm: "A",
         assessPrintMode: false,
         assessShowKey: false,
+        activeLabInstance: null,
         practice: {
           problem: null,
           hintTier: 0,
@@ -151,6 +155,98 @@
         t.classList.remove("hidden");
         clearTimeout(t._timer);
         t._timer = setTimeout(() => t.classList.add("hidden"), 2800);
+      }
+
+      /**
+       * Currency-safe rich-text renderer: renders inline $...$ KaTeX, **bold**, and `code`
+       * synchronously without innerHTML XSS risks, while never misparsing plain currency
+       * amounts like $64 or $150 as LaTeX math delimiters.
+       */
+      function renderRichText(targetEl, text) {
+        if (!targetEl) return;
+        targetEl.textContent = "";
+        const src = String(text ?? "");
+        const len = src.length;
+        let i = 0;
+        let plainBuf = "";
+
+        function flushPlain() {
+          if (!plainBuf) return;
+          // Handle **bold** and `code` inside plain text segments safely via DOM nodes
+          const tokens = plainBuf.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+          tokens.forEach((tok) => {
+            if (!tok) return;
+            if (tok.startsWith("**") && tok.endsWith("**") && tok.length > 4) {
+              const strong = document.createElement("strong");
+              strong.textContent = tok.slice(2, -2);
+              targetEl.appendChild(strong);
+            } else if (tok.startsWith("`") && tok.endsWith("`") && tok.length > 2) {
+              const code = document.createElement("code");
+              code.textContent = tok.slice(1, -1);
+              targetEl.appendChild(code);
+            } else {
+              targetEl.appendChild(document.createTextNode(tok));
+            }
+          });
+          plainBuf = "";
+        }
+
+        function isPlausibleMath(inner) {
+          if (!inner || !inner.trim()) return false;
+          // Currency followed by parenthetical prose, e.g. "$150 ($150..."
+          if (/^\d[\d,]*(?:\.\d+)?\s*\($/.test(inner.trim())) return false;
+          // Strip LaTeX commands (and \text{...} / \mathrm{...} arguments) before checking for prose words
+          const stripped = inner
+            .replace(/\\(?:text|mathrm|mathbf|operatorname)\{[^}]*\}/g, " ")
+            .replace(/\\[a-zA-Z]+/g, " ");
+          // Prose spanned between two currency amounts has multi-word English text or number + punctuation/space + word
+          if (/[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(stripped) || /\d[\d,.]*[.,;:!?)—–-]*\s+[A-Za-z]{2,}/.test(stripped)) return false;
+          return true;
+        }
+
+        while (i < len) {
+          // Escaped dollar sign outside math -> literal "$"
+          if (src[i] === "\\" && i + 1 < len && src[i + 1] === "$") {
+            plainBuf += "$";
+            i += 2;
+            continue;
+          }
+          if (src[i] === "$") {
+            // Scan for matching unescaped closing "$" (never immediately followed by a digit, which signals another currency amount)
+            let j = i + 1;
+            let found = -1;
+            while (j < len) {
+              if (src[j] === "\\" && j + 1 < len && src[j + 1] === "$") {
+                j += 2;
+                continue;
+              }
+              if (src[j] === "$" && !(j + 1 < len && /\d/.test(src[j + 1]))) {
+                found = j;
+                break;
+              }
+              j++;
+            }
+            if (found > i + 1 && isPlausibleMath(src.slice(i + 1, found))) {
+              flushPlain();
+              const span = document.createElement("span");
+              span.className = "math-inline";
+              Widgets.renderMath(span, src.slice(i + 1, found), false);
+              targetEl.appendChild(span);
+              i = found + 1;
+              continue;
+            }
+            // Otherwise treat plain currency like $64, $150, $37.50 as literal text
+            const curMatch = src.slice(i).match(/^\$\d[\d,]*(?:\.\d+)?/);
+            if (curMatch) {
+              plainBuf += curMatch[0];
+              i += curMatch[0].length;
+              continue;
+            }
+          }
+          plainBuf += src[i];
+          i++;
+        }
+        flushPlain();
       }
 
       function updateThemeUi() {
@@ -447,21 +543,59 @@
         drawerBackdrop.classList.remove("hidden");
       }
 
-      function openRefresherDrawer(skillId) {
+      function openRefresherDrawer(skillId, directSkillMode = false) {
+        const directCard = directSkillMode ? LessonsData.getRefresherCard(skillId) : null;
         const ref = Engine.getRefresher(skillId);
         drawerPanel.innerHTML = `
           <div class="card-header">
-            <h2>Quick Prerequisite Refresher</h2>
+            <h2>${directCard ? directCard.title : "Quick Prerequisite Refresher"}</h2>
             <button id="drawer-close" class="btn btn-sm" type="button">Close</button>
           </div>
-          <p class="muted">Reviewing upstream foundations for <strong>${skillId}</strong>:</p>
+          <p class="muted">${directCard ? `Quick summary for <strong>${skillId}</strong>:` : `Reviewing upstream foundations for <strong>${skillId}</strong>:`}</p>
           <div id="refresher-list"></div>
         `;
         const list = drawerPanel.querySelector("#refresher-list");
-        if (!ref.prereqs.length) {
-          list.innerHTML = `<div class="prompt-box">This is a foundational skill—try Hint 1 or the interactive SVG lab above.</div>`;
+
+        function appendRichRefresherCard(sid, rc) {
+          const box = document.createElement("div");
+          box.className = "prompt-box";
+          const hdr = document.createElement("div");
+          hdr.style.marginBottom = "0.45rem";
+          hdr.innerHTML = `<span class="badge badge-indigo">${sid}</span> <strong>${rc.title}</strong>`;
+          box.append(hdr);
+          const ul = document.createElement("ul");
+          ul.style.cssText = "margin:0.35rem 0 0.55rem 1.15rem; padding:0;";
+          rc.bullets.forEach((b) => {
+            const li = document.createElement("li");
+            li.style.marginBottom = "0.3rem";
+            renderRichText(li, b);
+            ul.append(li);
+          });
+          box.append(ul);
+          const exLbl = document.createElement("div");
+          exLbl.className = "muted";
+          exLbl.style.fontSize = "0.82rem";
+          exLbl.textContent = "Example:";
+          const exEl = document.createElement("div");
+          exEl.style.marginTop = "0.2rem";
+          Widgets.renderMath(exEl, rc.exampleLatex, false);
+          box.append(exLbl, exEl);
+          list.append(box);
+        }
+
+        if (directCard) {
+          appendRichRefresherCard(skillId, directCard);
+        } else if (!ref.prereqs.length) {
+          const ownCard = LessonsData.getRefresherCard(skillId);
+          if (ownCard) appendRichRefresherCard(skillId, ownCard);
+          else list.innerHTML = `<div class="prompt-box">This is a foundational skill—try Hint 1 or the interactive lab above.</div>`;
         } else {
           ref.prereqs.forEach((pr) => {
+            const rc = LessonsData.getRefresherCard(pr.skillId);
+            if (rc) {
+              appendRichRefresherCard(pr.skillId, rc);
+              return;
+            }
             const box = document.createElement("div");
             box.className = "prompt-box";
             box.innerHTML = `<div style="margin-bottom:0.4rem;"><span class="badge badge-indigo">${pr.skillId}</span> <strong>${pr.title}</strong></div>
@@ -632,7 +766,7 @@
         });
 
         document.getElementById("tab-lesson").addEventListener("click", () => { state.unitTab = "lesson"; renderUnitView(); });
-        document.getElementById("tab-practice").addEventListener("click", () => { state.unitTab = "practice"; state.practice.problem = null; renderUnitView(); });
+        document.getElementById("tab-practice").addEventListener("click", () => { destroyActiveLab(); state.unitTab = "practice"; state.practice.problem = null; renderUnitView(); });
 
         const body = document.getElementById("unit-body");
         if (state.unitTab === "lesson") {
@@ -647,19 +781,490 @@
         showToast("Saved for this week's check-in");
       }
 
+      function destroyActiveLab() {
+        if (state.activeLabInstance && typeof state.activeLabInstance.destroy === "function") {
+          state.activeLabInstance.destroy();
+        }
+        state.activeLabInstance = null;
+      }
+
+      function renderLessonErrorDebugger(container, skillId, ed) {
+        container.innerHTML = "";
+        let selectedLine = null;
+        let selectedDiag = null;
+        let showProof = false;
+        let showFix = false;
+        const card = document.createElement("div");
+        card.className = "card";
+        card.setAttribute("data-component", "lesson-error-debugger");
+
+        function renderEd() {
+          card.innerHTML = "";
+          const hdr = document.createElement("div");
+          hdr.className = "card-header";
+          hdr.innerHTML = `<div><span class="badge badge-crimson">${skillId}</span> <strong>Find the Mistake</strong></div>`;
+          const actWrap = document.createElement("div");
+          actWrap.className = "no-print";
+          actWrap.style.cssText = "display:flex; gap:0.4rem; flex-wrap:wrap;";
+          const pinBtn = document.createElement("button");
+          pinBtn.type = "button";
+          pinBtn.className = "btn btn-sm btn-ghost";
+          pinBtn.innerHTML = `<svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg><span>Pin</span>`;
+          pinBtn.addEventListener("click", () => handlePin({ skill: skillId, seed: 5150, mode: "practice", variant: "error_debug", userAns: "", context: "Find the Mistake: " + ed.id }));
+          const liveBtn = document.createElement("button");
+          liveBtn.type = "button";
+          liveBtn.className = "btn btn-sm";
+          liveBtn.textContent = "Try a Fresh Live Example";
+          liveBtn.addEventListener("click", () => Widgets.mountErrorDebugger(container, skillId, { onPin: handlePin }));
+          actWrap.append(pinBtn, liveBtn);
+          hdr.append(actWrap);
+          card.append(hdr);
+
+          const pBox = document.createElement("div");
+          pBox.className = "prompt-box";
+          const pMath = document.createElement("div");
+          pMath.className = "prompt-math";
+          Widgets.renderMath(pMath, ed.promptLatex, true);
+          pBox.append(pMath);
+          card.append(pBox);
+
+          const introP = document.createElement("p");
+          introP.className = "muted";
+          introP.style.fontSize = "0.92rem";
+          introP.textContent = "Step 1: Click the first line where the math rule was broken.";
+          card.append(introP);
+
+          const errIdx = ed.lines.findIndex((l) => l.isError);
+          const linesWrap = document.createElement("div");
+          linesWrap.setAttribute("role", "radiogroup");
+          linesWrap.setAttribute("aria-label", "Worked solution lines");
+          ed.lines.forEach((ln, idx) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "error-line-btn" + (selectedLine === idx ? " selected" : "");
+            btn.setAttribute("role", "radio");
+            btn.setAttribute("aria-checked", String(selectedLine === idx));
+            const b = document.createElement("span");
+            b.className = "badge";
+            b.textContent = `Line ${idx + 1}`;
+            const m = document.createElement("span");
+            Widgets.renderMath(m, ln.latex, false);
+            btn.append(b, m);
+            btn.addEventListener("click", () => { selectedLine = idx; renderEd(); });
+            linesWrap.append(btn);
+          });
+          card.append(linesWrap);
+
+          if (selectedLine !== null) {
+            const fb = document.createElement("div");
+            const ok = selectedLine === errIdx;
+            fb.className = "feedback " + (ok ? "feedback-correct" : "feedback-incorrect");
+            fb.textContent = ok
+              ? `Good catch! Line ${errIdx + 1} is where the mistake happened. Now pick WHY it broke below.`
+              : `Line ${selectedLine + 1} is not the first mistake — look closely at Line ${errIdx + 1}.`;
+            card.append(fb);
+          }
+
+          if (ed.diagnoses && ed.diagnoses.length) {
+            const dLbl = document.createElement("p");
+            dLbl.style.cssText = "font-weight:600; margin:0.75rem 0 0.4rem; font-size:0.93rem;";
+            dLbl.textContent = "Step 2: Why is that step illegal?";
+            card.append(dLbl);
+            const dg = document.createElement("div");
+            dg.className = "choice-grid no-print";
+            ed.diagnoses.forEach((d, idx) => {
+              const tb = document.createElement("button");
+              tb.type = "button";
+              tb.className = "choice-tile" + (selectedDiag === idx ? " selected" : "");
+              renderRichText(tb, d.label);
+              tb.addEventListener("click", () => { selectedDiag = idx; renderEd(); });
+              dg.append(tb);
+            });
+            card.append(dg);
+            if (selectedDiag !== null) {
+              const dObj = ed.diagnoses[selectedDiag];
+              const dfb = document.createElement("div");
+              dfb.className = "feedback " + (dObj.correct ? "feedback-correct" : "feedback-incorrect");
+              dfb.textContent = dObj.correct
+                ? "Spot on! You diagnosed the exact rule that was broken."
+                : "Not quite — check the line that broke and try another diagnosis.";
+              card.append(dfb);
+            }
+          }
+
+          const bar = document.createElement("div");
+          bar.className = "no-print";
+          bar.style.cssText = "margin-top:0.75rem; display:flex; gap:0.5rem; flex-wrap:wrap;";
+          const testBtn = document.createElement("button");
+          testBtn.type = "button";
+          testBtn.className = "btn btn-sm btn-indigo";
+          testBtn.textContent = "Test with a Number";
+          testBtn.addEventListener("click", () => { showProof = !showProof; renderEd(); });
+          const fixBtn = document.createElement("button");
+          fixBtn.type = "button";
+          fixBtn.className = "btn btn-sm";
+          fixBtn.textContent = showFix ? "Hide Fixed Solution" : "Show Fixed Solution";
+          fixBtn.addEventListener("click", () => { showFix = !showFix; renderEd(); });
+          bar.append(testBtn, fixBtn);
+          card.append(bar);
+
+          if (showProof && ed.testValue) {
+            const tv = ed.testValue;
+            const pfb = document.createElement("div");
+            pfb.className = "feedback feedback-needs_simplify";
+            renderRichText(pfb, tv.note || `Original = ${tv.originalResult} vs. Broken = ${tv.brokenResult} (Mismatch!).`);
+            card.append(pfb);
+          }
+          if (showFix && ed.fixedLatex) {
+            const fBox = document.createElement("div");
+            fBox.className = "feedback feedback-correct";
+            fBox.innerHTML = `<strong>Fixed:</strong> <span class="ed-fix-math"></span>`;
+            Widgets.renderMath(fBox.querySelector(".ed-fix-math"), ed.fixedLatex, false);
+            card.append(fBox);
+          }
+        }
+
+        renderEd();
+        container.append(card);
+      }
+
+      function renderRichLessonTab(body, lesson) {
+        // SECTION 1: Intro + Clickable Prerequisite Chips
+        const introCard = document.createElement("section");
+        introCard.className = "card";
+        const introHdr = document.createElement("div");
+        introHdr.className = "card-header";
+        introHdr.innerHTML = `<div><span class="badge badge-indigo">${lesson.id}</span> <span class="badge">~${lesson.estimatedMinutes || 10} min</span><h2 style="margin-top:0.4rem;">${lesson.title}</h2></div>`;
+        const pinLessonBtn = document.createElement("button");
+        pinLessonBtn.type = "button";
+        pinLessonBtn.className = "btn btn-sm btn-ghost no-print";
+        pinLessonBtn.innerHTML = `<svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg><span>Pin for Check-In</span>`;
+        pinLessonBtn.addEventListener("click", () => handlePin({ skill: lesson.id, seed: 1000, mode: "practice", variant: "", userAns: "", context: "Lesson: " + lesson.title }));
+        introHdr.append(pinLessonBtn);
+        introCard.append(introHdr);
+
+        const whyP = document.createElement("p");
+        whyP.className = "lesson-prose";
+        renderRichText(whyP, lesson.whyItMatters);
+        introCard.append(whyP);
+
+        if (Array.isArray(lesson.prereqs) && lesson.prereqs.length) {
+          const strip = document.createElement("div");
+          strip.className = "prereq-strip no-print";
+          const lbl = document.createElement("span");
+          lbl.textContent = "Uses skills from:";
+          strip.append(lbl);
+          lesson.prereqs.forEach((pid) => {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "prereq-chip";
+            const metaTitle = Engine.SKILLS[pid] ? Engine.SKILLS[pid].title : pid;
+            chip.textContent = `${pid} · ${metaTitle}`;
+            chip.addEventListener("click", () => openRefresherDrawer(pid, true));
+            strip.append(chip);
+          });
+          introCard.append(strip);
+        }
+        body.append(introCard);
+
+        // SECTION 2: Concept & Playbook ("How It Works")
+        const conceptCard = document.createElement("section");
+        conceptCard.className = "card";
+        conceptCard.innerHTML = `<h3 class="lesson-section-heading">How It Works</h3>`;
+        const intP = document.createElement("p");
+        intP.className = "lesson-prose";
+        renderRichText(intP, lesson.intuition);
+        conceptCard.append(intP);
+
+        if (lesson.keyRule) {
+          const ruleBox = document.createElement("div");
+          ruleBox.className = "key-rule-box";
+          const rLbl = document.createElement("div");
+          rLbl.className = "key-rule-label";
+          rLbl.textContent = lesson.keyRule.label;
+          const rMath = document.createElement("div");
+          rMath.className = "key-rule-math";
+          Widgets.renderMath(rMath, lesson.keyRule.latex, true);
+          const rSum = document.createElement("p");
+          rSum.className = "key-rule-summary";
+          renderRichText(rSum, lesson.keyRule.summary);
+          ruleBox.append(rLbl, rMath, rSum);
+          conceptCard.append(ruleBox);
+        }
+
+        if (Array.isArray(lesson.steps) && lesson.steps.length) {
+          const pbHdr = document.createElement("div");
+          pbHdr.style.cssText = "font-weight:700; font-size:0.95rem; margin-bottom:0.45rem;";
+          pbHdr.textContent = "Step-by-Step Playbook";
+          conceptCard.append(pbHdr);
+          const ol = document.createElement("ol");
+          ol.className = "playbook-list";
+          lesson.steps.forEach((st, idx) => {
+            const li = document.createElement("li");
+            li.className = "playbook-item";
+            const num = document.createElement("span");
+            num.className = "playbook-num";
+            num.textContent = String(idx + 1);
+            const txtWrap = document.createElement("div");
+            const tDiv = document.createElement("div");
+            tDiv.className = "playbook-title";
+            renderRichText(tDiv, st.title);
+            const bP = document.createElement("p");
+            bP.className = "playbook-body";
+            renderRichText(bP, st.body);
+            txtWrap.append(tDiv, bP);
+            li.append(num, txtWrap);
+            ol.append(li);
+          });
+          conceptCard.append(ol);
+        }
+        body.append(conceptCard);
+
+        // SECTION 3: Visual Anchor ("See It in Action")
+        if (lesson.microLabId || lesson.contrastCard) {
+          const visWrap = document.createElement("section");
+          const visHeading = document.createElement("h3");
+          visHeading.className = "lesson-section-heading";
+          visHeading.style.marginTop = "0.25rem";
+          visHeading.textContent = "See It in Action";
+          visWrap.append(visHeading);
+
+          if (lesson.microLabId) {
+            const labHost = document.createElement("div");
+            visWrap.append(labHost);
+            state.activeLabInstance = Widgets.mount(lesson.microLabId, labHost, {
+              skillId: lesson.id,
+              initialMission: typeof lesson.microLabMission === "number" ? lesson.microLabMission : 0,
+              onPin: handlePin
+            });
+          }
+          if (lesson.contrastCard) {
+            const ccHost = document.createElement("div");
+            visWrap.append(ccHost);
+            const ccAdapted = {
+              id: lesson.contrastCard.id || (lesson.id + "-cc"),
+              skill: lesson.id,
+              title: lesson.contrastCard.title,
+              leftTitle: lesson.contrastCard.leftTitle,
+              rightTitle: lesson.contrastCard.rightTitle,
+              steps: (lesson.contrastCard.steps || []).map((s) => ({
+                left: s.left !== undefined ? s.left : s.leftLatex,
+                right: s.right !== undefined ? s.right : s.rightLatex,
+                note: s.note
+              }))
+            };
+            Widgets.mountContrastCard(ccHost, ccAdapted, { onPin: handlePin });
+          }
+          body.append(visWrap);
+        }
+
+        // SECTION 4: Walk-Through Examples
+        if (Array.isArray(lesson.examples) && lesson.examples.length) {
+          const exSec = document.createElement("section");
+          const exHeading = document.createElement("h3");
+          exHeading.className = "lesson-section-heading";
+          exHeading.textContent = "Walk-Through Examples";
+          exSec.append(exHeading);
+
+          lesson.examples.forEach((ex) => {
+            if (ex.mode === "annotated") {
+              const card = document.createElement("div");
+              card.className = "annotated-example-card";
+              const hdr = document.createElement("div");
+              hdr.className = "card-header";
+              hdr.innerHTML = `<div><span class="badge badge-teal">Walk-Through</span> <strong>${ex.label || "Example 1"}</strong></div>`;
+              card.append(hdr);
+
+              const pBox = document.createElement("div");
+              pBox.className = "prompt-box";
+              if (ex.promptText) {
+                const pt = document.createElement("div");
+                pt.style.marginBottom = "0.35rem";
+                renderRichText(pt, ex.promptText);
+                pBox.append(pt);
+              }
+              const pm = document.createElement("div");
+              pm.className = "prompt-math";
+              Widgets.renderMath(pm, ex.promptLatex, true);
+              pBox.append(pm);
+              card.append(pBox);
+
+              const sList = document.createElement("div");
+              sList.className = "annotated-step-list";
+              (ex.steps || []).forEach((st) => {
+                const row = document.createElement("div");
+                row.className = "annotated-step-row";
+                const mCol = document.createElement("div");
+                mCol.className = "annotated-step-math";
+                Widgets.renderMath(mCol, st.latex, false);
+                const nCol = document.createElement("div");
+                nCol.className = "annotated-step-note";
+                renderRichText(nCol, st.note || st.annotation || "");
+                row.append(mCol, nCol);
+                sList.append(row);
+              });
+              card.append(sList);
+              exSec.append(card);
+            } else {
+              const weWrap = document.createElement("div");
+              exSec.append(weWrap);
+              const adapted = {
+                id: ex.id,
+                skill: lesson.id,
+                promptLatex: ex.promptLatex,
+                steps: ex.steps
+              };
+              Widgets.mountWorkedExample(weWrap, adapted, { onPin: handlePin });
+              // Add optional label & promptText context cleanly into the mounted card
+              const mountedCard = weWrap.querySelector(".card");
+              if (mountedCard) {
+                const titleStrong = mountedCard.querySelector(".card-header strong");
+                if (titleStrong && ex.label) titleStrong.textContent = ex.label;
+                if (ex.promptText) {
+                  const pBox = mountedCard.querySelector(".prompt-box");
+                  if (pBox) {
+                    const pt = document.createElement("div");
+                    pt.style.marginBottom = "0.35rem";
+                    renderRichText(pt, ex.promptText);
+                    pBox.prepend(pt);
+                  }
+                }
+              }
+            }
+          });
+          body.append(exSec);
+        }
+
+        // SECTION 5: Common Traps ("Don't Fall for This")
+        if (Array.isArray(lesson.traps) && lesson.traps.length) {
+          const trapSec = document.createElement("section");
+          const trapHeading = document.createElement("h3");
+          trapHeading.className = "lesson-section-heading";
+          trapHeading.textContent = "Don't Fall for This";
+          trapSec.append(trapHeading);
+
+          lesson.traps.forEach((tr) => {
+            const tc = document.createElement("div");
+            tc.className = "trap-card";
+            const tTitle = document.createElement("div");
+            tTitle.className = "trap-card-title";
+            renderRichText(tTitle, tr.title);
+            tc.append(tTitle);
+
+            const grid = document.createElement("div");
+            grid.className = "trap-compare-grid";
+
+            const wSide = document.createElement("div");
+            wSide.className = "trap-side trap-side-wrong";
+            wSide.innerHTML = `<div class="trap-side-badge">✕ Wrong</div><div class="trap-math"></div>`;
+            Widgets.renderMath(wSide.querySelector(".trap-math"), tr.wrongLatex, false);
+
+            const rSide = document.createElement("div");
+            rSide.className = "trap-side trap-side-right";
+            rSide.innerHTML = `<div class="trap-side-badge">✓ Right</div><div class="trap-math"></div>`;
+            Widgets.renderMath(rSide.querySelector(".trap-math"), tr.rightLatex, false);
+
+            grid.append(wSide, rSide);
+            tc.append(grid);
+
+            const whyDiv = document.createElement("p");
+            whyDiv.className = "trap-why";
+            renderRichText(whyDiv, tr.whyWrong);
+            tc.append(whyDiv);
+
+            const proofDiv = document.createElement("div");
+            proofDiv.className = "trap-proof-strip";
+            const proofLbl = document.createElement("strong");
+            proofLbl.textContent = "Quick Proof: ";
+            const proofTxt = document.createElement("span");
+            renderRichText(proofTxt, tr.numericProof);
+            proofDiv.append(proofLbl, proofTxt);
+            tc.append(proofDiv);
+
+            trapSec.append(tc);
+          });
+          body.append(trapSec);
+        }
+
+        // SECTION 6: Error Debugger ("Find the Mistake" — conditional)
+        if (lesson.errorDebugger) {
+          const edSec = document.createElement("section");
+          const edHost = document.createElement("div");
+          edSec.append(edHost);
+          renderLessonErrorDebugger(edHost, lesson.id, lesson.errorDebugger);
+          body.append(edSec);
+        }
+
+        // SECTION 7: Guided Check & Practice Handoff ("Try a Few Yourself")
+        const checkSec = document.createElement("section");
+        const checkHeading = document.createElement("h3");
+        checkHeading.className = "lesson-section-heading";
+        checkHeading.textContent = "Try a Few Yourself";
+        checkSec.append(checkHeading);
+
+        if (lesson.hasWordScaffold) {
+          const wsWrap = document.createElement("div");
+          const wsProb = Engine.generate(lesson.id, { seed: 4601, mode: "practice" });
+          const wsFinal = (wsProb && wsProb.wordScaffold)
+            ? wsProb
+            : (LessonsData.getWordScaffoldProblem ? LessonsData.getWordScaffoldProblem(lesson.id) : null);
+          if (wsFinal && wsFinal.wordScaffold) {
+            checkSec.append(wsWrap);
+            Widgets.mountWordScaffold(wsWrap, wsFinal, { onPin: handlePin });
+          }
+        }
+
+        const icWrap = document.createElement("div");
+        checkSec.append(icWrap);
+        Widgets.mountInlineCheck(icWrap, lesson.id, {
+          onPin: handlePin,
+          onRefresher: openRefresherDrawer
+        });
+
+        const ctaBar = document.createElement("div");
+        ctaBar.className = "practice-handoff-bar no-print";
+        ctaBar.innerHTML = `<div><strong>Ready to lock this skill in?</strong><div class="muted" style="font-size:0.88rem;">Build a 5-streak or 85% accuracy in Mastery Practice.</div></div>`;
+        const ctaBtn = document.createElement("button");
+        ctaBtn.type = "button";
+        ctaBtn.className = "btn btn-primary";
+        ctaBtn.textContent = "Start Mastery Practice →";
+        ctaBtn.addEventListener("click", () => {
+          destroyActiveLab();
+          state.unitTab = "practice";
+          state.practice.problem = null;
+          renderUnitView();
+        });
+        ctaBar.append(ctaBtn);
+        checkSec.append(ctaBar);
+        body.append(checkSec);
+      }
+
       function renderUnitLessonTab(body, uData) {
+        destroyActiveLab();
+        const richLesson = LessonsData.getLesson(state.activeSkill);
+        if (richLesson) {
+          renderRichLessonTab(body, richLesson);
+          return;
+        }
         const skMeta = Engine.SKILLS[state.activeSkill];
-        const skData = uData.skills[state.activeSkill];
+        const skData = (uData.skills && uData.skills[state.activeSkill]) || { summary: "" };
 
         const intro = document.createElement("div");
         intro.className = "card";
         intro.innerHTML = `<span class="badge badge-indigo">${state.activeSkill}</span><h2 style="margin-top:0.35rem;">${skMeta.title}</h2><p class="prose">${skData.summary}</p>`;
         body.append(intro);
 
-        // Unit SVG Lab
-        const labWrap = document.createElement("div");
-        body.append(labWrap);
-        Widgets.mount(uData.widgetId, labWrap, { onPin: handlePin });
+        // Per-Sub-Skill Guided Micro-Lab
+        if (skData.microLab) {
+          const labCfg = typeof skData.microLab === "string" ? { id: skData.microLab } : skData.microLab;
+          const labWrap = document.createElement("div");
+          body.append(labWrap);
+          state.activeLabInstance = Widgets.mount(labCfg.id, labWrap, {
+            skillId: state.activeSkill,
+            initialMission: labCfg.initialMission,
+            onPin: handlePin
+          });
+        }
 
         // Component A / E / B based on sub-skill
         if (skData.workedExample) {
@@ -1561,7 +2166,7 @@
               <button id="m-save-pin" class="btn btn-sm btn-indigo" type="button">Update PIN</button>
             </div>
             <div id="m-settings-msg" style="margin-top:0.5rem;"></div>
-            <div class="muted" style="font-size:0.78rem; margin-top:0.75rem;">Offline Cache Version: <span id="m-sw-ver">pa-suite-v1.0.3</span></div>
+            <div class="muted" style="font-size:0.78rem; margin-top:0.75rem;">Offline Cache Version: <span id="m-sw-ver">pa-suite-v1.2.1</span></div>
           </div>
         `;
 
@@ -1684,6 +2289,7 @@
       // =====================================================================
 
       function renderApp() {
+        destroyActiveLab();
         updateThemeUi();
         updateHeaderAndSidebar();
         if (state.view === "today") renderTodayView();

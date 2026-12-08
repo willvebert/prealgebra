@@ -4,7 +4,7 @@
  */
 "use strict";
 
-const CACHE_NAME = "pa-suite-v1.0.3";
+const CACHE_NAME = "pa-suite-v1.2.1";
 
 const PRECACHE_URLS = [
   "./",
@@ -13,6 +13,9 @@ const PRECACHE_URLS = [
   "./styles.css",
   "./engine.js",
   "./lessons-data.js",
+  "./lessons-u0-u2.js",
+  "./lessons-u3-u5.js",
+  "./lessons-u6-u9.js",
   "./widgets.js",
   "./sync.js",
   "./vendor/qr-svg.min.js",

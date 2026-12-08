@@ -1,7 +1,7 @@
 /**
- * widgets.js — 5 Reusable Lesson Components + Unit 0 & Unit 1 Inline SVG Labs
+ * widgets.js — 5 Reusable Lesson Components + All 22 Guided Micro-Labs (U0.M1–U9.M3)
  * Pure vanilla ES6 + inline SVG styled strictly with CSS custom properties.
- * Phase 2 Scope: Components A–E + U0 (Heatmap & Factor Tree) + U1 (Vector Number Line).
+ * Matches docs/02c-interactive-widgets-spec.md ("Guided Micro-Lab" architecture).
  */
 (function (global) {
   "use strict";
@@ -9,7 +9,7 @@
   const registry = new Map();
 
   // =========================================================================
-  // 1. SYNCHRONOUS KATEX HELPER & LIVE PREVIEW CONVERTER
+  // 1. SYNCHRONOUS KATEX, RICH TEXT, DIAGRAM SVG & ICON HELPERS
   // =========================================================================
 
   function renderMath(el, latex, displayMode = false) {
@@ -20,16 +20,12 @@
         global.katex.render(str, el, { displayMode, throwOnError: false, strict: false });
         return;
       } catch (_) {
-        // fall through to plain text
+        // fallback
       }
     }
     el.textContent = str;
   }
 
-  /**
-   * Safely renders plain text with optional inline $...$ KaTeX segments.
-   * Uses textContent for prose so < and > never break HTML.
-   */
   function renderRichText(container, text) {
     if (!container) return;
     container.textContent = "";
@@ -46,14 +42,92 @@
     });
   }
 
-  /**
-   * Renders compact declarative ProblemObject.svgData to crisp CSS-variable-styled inline SVG.
-   * Supports: numberLine, coordGrid, rightTriangle, anglePair, circle, cylinder.
-   */
+  function rawInputToLatex(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    if (/[\^+\-*/(]$/.test(s)) return null;
+    let depth = 0;
+    for (const ch of s) {
+      if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      if (depth < 0) return null;
+    }
+    if (depth !== 0) return null;
+    return s
+      .replace(/[\u2212\u2013]/g, "-")
+      .replace(/\u2264|<=/g, " \\le ")
+      .replace(/\u2265|>=/g, " \\ge ")
+      .replace(/\u03c0|\bpi\b/gi, "\\pi")
+      .replace(/(\d+(?:\.\d+)?)\s*[\*×·]\s*10\^\(?(-?\d+)\)?/g, "$1 \\times 10^{$2}")
+      .replace(/sqrt\(([^()]+)\)/gi, "\\sqrt{$1}")
+      .replace(/\u221a(\d+)/g, "\\sqrt{$1}")
+      .replace(/\^\((-?\d+)\)/g, "^{$1}")
+      .replace(/\^(-?\d+)/g, "^{$1}")
+      .replace(/(-?\d+)\s*\/\s*(\d+)/g, "\\frac{$1}{$2}")
+      .replace(/[\*·]/g, " \\cdot ");
+  }
+
+  // Uniform 18x18 stroke iconography (stroke-width="1.75", currentColor)
+  function pinIconSvg() {
+    return `<svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`;
+  }
+
+  function undoIconSvg() {
+    return `<svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>`;
+  }
+
+  function resetIconSvg() {
+    return `<svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>`;
+  }
+
+  function el(tag, attrs = {}, text) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === null || v === undefined) continue;
+      if (k === "class") node.className = v;
+      else if (k === "html") node.innerHTML = v;
+      else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v);
+    }
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function renderPrintCoordGrid(params = {}) {
+    const size = params.size || 240;
+    const min = -8, max = 8, pad = 20, span = size - pad * 2;
+    const toPx = (v) => pad + ((v - min) / (max - min)) * span;
+    const toPy = (v) => pad + ((max - v) / (max - min)) * span;
+    let lines = "";
+    for (let v = min; v <= max; v++) {
+      const px = toPx(v), py = toPy(v), isAxis = v === 0;
+      const stroke = isAxis ? "var(--svg-axis)" : "var(--svg-grid)";
+      const sw = isAxis ? 1.8 : 0.7;
+      lines += `<line x1="${px}" y1="${pad}" x2="${px}" y2="${size - pad}" stroke="${stroke}" stroke-width="${sw}"/>`;
+      lines += `<line x1="${pad}" y1="${py}" x2="${size - pad}" y2="${py}" stroke="${stroke}" stroke-width="${sw}"/>`;
+      if (v % 4 === 0 && v !== 0) {
+        lines += `<text x="${px}" y="${toPy(0) + 12}" text-anchor="middle" font-size="9" fill="var(--text-muted)">${v}</text>`;
+        lines += `<text x="${toPx(0) - 10}" y="${py + 3}" text-anchor="middle" font-size="9" fill="var(--text-muted)">${v}</text>`;
+      }
+    }
+    let pts = "";
+    if (Array.isArray(params.points)) {
+      params.points.forEach((p) => {
+        pts += `<circle cx="${toPx(p.x)}" cy="${toPy(p.y)}" r="4" fill="var(--accent-indigo)"/>`;
+      });
+    }
+    return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="Coordinate Plane -8 to 8" style="display:block;">
+      <rect width="${size}" height="${size}" fill="var(--svg-bg)"/>
+      ${lines}
+      <text x="${size - 10}" y="${toPy(0) - 4}" font-size="10" font-weight="700" fill="var(--svg-axis)">x</text>
+      <text x="${toPx(0) + 5}" y="13" font-size="10" font-weight="700" fill="var(--svg-axis)">y</text>
+      ${pts}
+    </svg>`;
+  }
+
   function renderProblemSvg(svgData) {
     if (!svgData || !svgData.type) return "";
     const p = svgData.params || {};
-
     if (svgData.type === "numberLine") {
       const min = p.min !== undefined ? p.min : -10;
       const max = p.max !== undefined ? p.max : 10;
@@ -70,7 +144,7 @@
       const arrow = p.direction === "right"
         ? `<polygon points="384,41 374,36 374,46" fill="var(--accent-teal)"/>`
         : `<polygon points="16,41 26,36 26,46" fill="var(--accent-teal)"/>`;
-      const circleFill = p.inclusive ? "var(--accent-teal)" : "var(--bg-card)";
+      const circleFill = p.inclusive ? "var(--accent-teal)" : "var(--svg-bg)";
       return `<svg viewBox="0 0 400 72" width="400" height="72" role="img" aria-label="Number line graph" style="max-width:100%; height:auto; display:block; margin:0.5rem auto;">
         <line x1="20" y1="41" x2="380" y2="41" stroke="var(--svg-axis)" stroke-width="1.8"/>
         ${ticks}
@@ -80,21 +154,16 @@
         <text x="${bx}" y="25" text-anchor="middle" font-size="11" font-weight="700" fill="var(--accent-teal)" class="tabular">${b}</text>
       </svg>`;
     }
-
-    if (svgData.type === "coordGrid") {
-      return renderPrintCoordGrid({ size: 210, points: p.points || [] });
-    }
-
+    if (svgData.type === "coordGrid") return renderPrintCoordGrid({ size: 210, points: p.points || [] });
     if (svgData.type === "rightTriangle") {
       return `<svg viewBox="0 0 280 150" width="280" height="150" role="img" aria-label="Right triangle diagram" style="max-width:100%; height:auto; display:block; margin:0.45rem auto;">
         <polygon points="65,122 225,122 65,30" fill="var(--tint-teal)" stroke="var(--svg-axis)" stroke-width="2"/>
         <rect x="65" y="108" width="14" height="14" fill="none" stroke="var(--accent-crimson)" stroke-width="1.8"/>
-        <text x="54" y="80" text-anchor="end" font-size="13" font-weight="700" fill="var(--text-primary)">${p.a}</text>
-        <text x="145" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text-primary)">${p.b}</text>
+        <text x="54" y="80" text-anchor="end" font-size="13" font-weight="700" fill="var(--svg-text)">${p.a}</text>
+        <text x="145" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-text)">${p.b}</text>
         <text x="160" y="66" text-anchor="start" font-size="13" font-weight="700" fill="var(--accent-crimson)">${p.c}</text>
       </svg>`;
     }
-
     if (svgData.type === "circle") {
       const dim = p.showDiameter ? `d = ${2 * p.r}` : `r = ${p.r}`;
       const line = p.showDiameter
@@ -104,10 +173,9 @@
         <circle cx="110" cy="68" r="50" fill="var(--tint-indigo)" stroke="var(--accent-indigo)" stroke-width="2"/>
         ${line}
         <circle cx="110" cy="68" r="3" fill="var(--svg-axis)"/>
-        <text x="${p.showDiameter ? 110 : 135}" y="58" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text-primary)">${dim}</text>
+        <text x="${p.showDiameter ? 110 : 135}" y="58" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-text)">${dim}</text>
       </svg>`;
     }
-
     if (svgData.type === "cylinder") {
       const dim = p.showDiameter ? `d = ${2 * p.r}` : `r = ${p.r}`;
       return `<svg viewBox="0 0 220 150" width="220" height="150" role="img" aria-label="Cylinder diagram" style="max-width:100%; height:auto; display:block; margin:0.45rem auto;">
@@ -118,10 +186,9 @@
         <path d="M54 114 A46 14 0 0 1 146 114" fill="none" stroke="var(--svg-grid)" stroke-width="1.5" stroke-dasharray="4 3"/>
         <line x1="${p.showDiameter ? 54 : 100}" y1="34" x2="146" y2="34" stroke="var(--accent-crimson)" stroke-width="2"/>
         <text x="100" y="16" text-anchor="middle" font-size="12" font-weight="700" fill="var(--accent-crimson)">${dim}</text>
-        <text x="158" y="78" font-size="12" font-weight="700" fill="var(--text-primary)">h = ${p.h}</text>
+        <text x="158" y="78" font-size="12" font-weight="700" fill="var(--svg-text)">h = ${p.h}</text>
       </svg>`;
     }
-
     if (svgData.type === "anglePair") {
       if (p.kind === "vertical") {
         return `<svg viewBox="0 0 260 120" width="260" height="120" role="img" aria-label="Vertical angles diagram" style="max-width:100%; height:auto; display:block; margin:0.45rem auto;">
@@ -148,60 +215,157 @@
         <text x="176" y="66" text-anchor="middle" font-size="11" font-weight="700" fill="var(--accent-indigo)">∠2</text>
       </svg>`;
     }
-
     return "";
   }
 
-  /**
-   * Converts raw learner input (e.g. -3/4x + 5/2, (-3)^2, 6sqrt(2), 2.5*10^-4, x <= -4)
-   * into calm KaTeX preview LaTeX; returns null if mid-edit/unparseable.
-   */
-  function rawInputToLatex(raw) {
-    const s = String(raw || "").trim();
-    if (!s) return "";
-    // Mid-edit guard: trailing operator, unclosed paren, trailing ^
-    if (/[\^+\-*/(]$/.test(s)) return null;
-    let depth = 0;
-    for (const ch of s) {
-      if (ch === "(") depth++;
-      else if (ch === ")") depth--;
-      if (depth < 0) return null;
-    }
-    if (depth !== 0) return null;
+  // =========================================================================
+  // 2. SHARED 5-PART GUIDED MICRO-LAB FRAME BUILDER (02c Section 2)
+  // =========================================================================
 
-    let out = s
-      .replace(/[\u2212\u2013]/g, "-")
-      .replace(/\u2264|<=/g, " \\le ")
-      .replace(/\u2265|>=/g, " \\ge ")
-      .replace(/\u03c0|\bpi\b/gi, "\\pi")
-      .replace(/(\d+(?:\.\d+)?)\s*[\*×·]\s*10\^\(?(-?\d+)\)?/g, "$1 \\times 10^{$2}")
-      .replace(/sqrt\(([^()]+)\)/gi, "\\sqrt{$1}")
-      .replace(/\u221a(\d+)/g, "\\sqrt{$1}")
-      .replace(/\^\((-?\d+)\)/g, "^{$1}")
-      .replace(/\^(-?\d+)/g, "^{$1}")
-      .replace(/(-?\d+)\s*\/\s*(\d+)/g, "\\frac{$1}{$2}")
-      .replace(/[\*·]/g, " \\cdot ");
-    return out;
+  function renderMicroLabFrame(shell, cfg) {
+    shell.innerHTML = "";
+    shell.className = "widget-shell micro-lab";
+    shell.setAttribute("data-lab-id", cfg.id);
+
+    // 1. Header Bar
+    const header = el("div", { class: "widget-header" });
+    const titleBox = el("div");
+    titleBox.innerHTML = `<span class="badge badge-indigo">${cfg.skill}</span> <strong style="margin-left:0.3rem;">${cfg.title}</strong>`;
+    const actions = el("div", { class: "no-print", style: "display:flex; gap:0.35rem; align-items:center;" });
+    if (cfg.onUndo) {
+      actions.append(el("button", {
+        class: "btn btn-sm btn-ghost",
+        type: "button",
+        disabled: cfg.canUndo ? null : "true",
+        "aria-label": "Undo last step",
+        html: `${undoIconSvg()}<span>Undo</span>`,
+        onclick: cfg.onUndo
+      }));
+    }
+    actions.append(
+      el("button", {
+        class: "btn btn-sm btn-ghost",
+        type: "button",
+        "aria-label": "Reset lab",
+        html: `${resetIconSvg()}<span>Reset</span>`,
+        onclick: cfg.onReset
+      }),
+      el("button", {
+        class: "btn btn-sm btn-ghost",
+        type: "button",
+        "data-pin-skill": cfg.skill,
+        "data-pin-seed": String(cfg.seed || 1001),
+        "data-pin-variant": cfg.id,
+        "aria-label": "Pin for Check-In",
+        html: `${pinIconSvg()}<span>Pin</span>`,
+        onclick: () => cfg.onPin && cfg.onPin({
+          skill: cfg.skill,
+          seed: cfg.seed || 1001,
+          mode: "practice",
+          variant: cfg.id,
+          userAns: "",
+          context: `${cfg.title} (Example ${(cfg.missionIndex || 0) + 1})`
+        })
+      })
+    );
+    header.append(titleBox, actions);
+    shell.append(header);
+
+    // 2. Goal + Numbered Mission Box
+    const mBox = el("div", { class: "lab-mission-box no-print" });
+    const goalEl = el("div", { class: "lab-goal" });
+    renderRichText(goalEl, `Goal: ${cfg.goal}`);
+    const stepRow = el("div", { class: "lab-step-row" });
+    const stepText = el("div", { class: "lab-step-text" });
+    const total = Math.max(1, cfg.totalSteps || 2);
+    const cur = Math.min(total, Math.max(1, (cfg.stepIndex || 0) + 1));
+    const stepPrefix = cfg.missionComplete ? "Done! " : `Step ${cur} of ${total}: `;
+    const strong = el("strong", {}, stepPrefix);
+    const bodySpan = el("span");
+    renderRichText(bodySpan, cfg.stepText || "");
+    stepText.append(strong, bodySpan);
+
+    const dots = el("div", { class: "lab-progress-dots", "aria-label": `Step ${cur} of ${total}` });
+    for (let i = 0; i < total; i++) {
+      const cls = cfg.missionComplete || i < (cfg.stepIndex || 0) ? "lab-dot done" : i === (cfg.stepIndex || 0) ? "lab-dot active" : "lab-dot";
+      dots.append(el("span", { class: cls }));
+    }
+    stepRow.append(stepText, dots);
+    mBox.append(goalEl, stepRow);
+    shell.append(mBox);
+
+    // 3. Interactive Visual Stage
+    const stageWrap = el("div", { class: "widget-stage" });
+    if (cfg.buildStage) cfg.buildStage(stageWrap);
+    shell.append(stageWrap);
+
+    if (cfg.buildControls) {
+      const ctrlWrap = el("div", { class: "lab-controls no-print" });
+      cfg.buildControls(ctrlWrap);
+      shell.append(ctrlWrap);
+    }
+
+    // 4. Live Math + "What Just Happened?" Takeaway Strip
+    const take = el("div", { class: "lab-takeaway" + (cfg.takeawayTone ? " tone-" + cfg.takeawayTone : ""), "aria-live": "polite" });
+    take.append(el("div", { class: "lab-takeaway-label" }, "What Just Happened?"));
+    if (cfg.takeawayLatex) {
+      const mEl = el("div", { class: "lab-takeaway-math" });
+      renderMath(mEl, cfg.takeawayLatex, false);
+      take.append(mEl);
+    }
+    const tEl = el("div", { class: "lab-takeaway-text" });
+    renderRichText(tEl, cfg.takeawayText || "");
+    take.append(tEl);
+    shell.append(take);
+
+    // 5. Calm Footer Bar (Next Example + Collapsed "Try Your Own Numbers")
+    const footer = el("div", { class: "lab-footer no-print" });
+    const leftFoot = el("div", { style: "display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;" });
+    if (cfg.missionCount > 1) {
+      const idx = cfg.missionIndex || 0;
+      const nextBtn = el("button", {
+        class: "btn btn-sm " + (cfg.missionComplete ? "btn-primary" : ""),
+        type: "button",
+        "data-next-action": cfg.missionComplete ? "true" : null,
+        onclick: cfg.onNextMission || (cfg.onSelectMission ? () => cfg.onSelectMission((idx + 1) % cfg.missionCount) : null)
+      }, `Next Example (${((idx + 1) % cfg.missionCount) + 1}/${cfg.missionCount}) →`);
+      leftFoot.append(el("span", { class: "badge" }, `Example ${idx + 1} of ${cfg.missionCount}`), nextBtn);
+    }
+    footer.append(leftFoot);
+
+    if (cfg.buildExplore) {
+      const expBtn = el("button", {
+        class: "btn btn-sm btn-ghost",
+        type: "button",
+        "aria-expanded": String(Boolean(cfg.exploreOpen)),
+        onclick: cfg.onToggleExplore
+      }, cfg.exploreOpen ? "Hide Custom Numbers" : (cfg.exploreLabel || "Try Your Own Numbers"));
+      footer.append(expBtn);
+    }
+    shell.append(footer);
+
+    if (cfg.buildExplore && cfg.exploreOpen) {
+      const drawer = el("div", { class: "lab-explore-drawer no-print" });
+      cfg.buildExplore(drawer);
+      shell.append(drawer);
+    }
   }
 
-  function pinIconSvg() {
-    return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`;
-  }
-
-  function el(tag, attrs = {}, text) {
-    const node = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs)) {
-      if (k === "class") node.className = v;
-      else if (k === "html") node.innerHTML = v;
-      else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
-      else node.setAttribute(k, v);
-    }
-    if (text !== undefined) node.textContent = text;
-    return node;
+  function attachCtrlZ(shell, undoFn) {
+    const handler = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        if (shell.contains(document.activeElement)) {
+          e.preventDefault();
+          undoFn();
+        }
+      }
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
   }
 
   // =========================================================================
-  // 2. FIVE REUSABLE LESSON COMPONENTS (02c Section 3)
+  // 3. FIVE REUSABLE LESSON COMPONENTS (02c Section 3)
   // =========================================================================
 
   // Component A: "Predict-Before-Reveal" Worked Example
@@ -209,20 +373,20 @@
     container.innerHTML = "";
     let stepIdx = 0;
     let decidedCurrent = false;
-
     const card = el("div", { class: "card", "data-component": "worked-example" });
     const header = el("div", { class: "card-header" });
-    header.append(
-      el("div", {}, ""),
-      el("button", {
-        class: "btn btn-sm btn-ghost no-print",
-        type: "button",
-        "aria-label": "Save for Check-In",
-        html: `${pinIconSvg()}<span>Pin for Check-In</span>`,
-        onclick: () => options.onPin && options.onPin({ skill: data.skill, seed: 1001, mode: "practice", context: "Worked Example: " + data.id })
-      })
-    );
-    header.firstChild.innerHTML = `<span class="badge badge-indigo">${data.skill}</span> <strong>Try-It Example</strong>`;
+    const hLeft = el("div");
+    hLeft.innerHTML = `<span class="badge badge-indigo">${data.skill}</span> <strong>Try-It Example</strong>`;
+    header.append(hLeft, el("button", {
+      class: "btn btn-sm btn-ghost no-print",
+      type: "button",
+      "data-pin-skill": data.skill,
+      "data-pin-seed": "1001",
+      "data-pin-variant": "worked_example",
+      "aria-label": "Pin for Check-In",
+      html: `${pinIconSvg()}<span>Pin for Check-In</span>`,
+      onclick: () => options.onPin && options.onPin({ skill: data.skill, seed: 1001, mode: "practice", variant: "worked_example", userAns: "", context: "Worked Example: " + data.id })
+    }));
     card.append(header);
 
     const promptDiv = el("div", { class: "prompt-box" });
@@ -247,29 +411,28 @@
         const row = el("div", { class: "step-line" });
         const m = el("div");
         renderMath(m, st.latex, false);
-        const note = el("span", { class: "muted", style: "font-size:0.88rem;" }, st.annotation);
+        const note = el("span", { class: "muted", style: "font-size:0.88rem;" });
+        renderRichText(note, st.annotation);
         row.append(m, note);
         stepsWrap.append(row);
       }
-
       if (stepIdx >= data.steps.length) {
         nextBtn.disabled = true;
         nextBtn.textContent = "All Steps Revealed";
         return;
       }
-
       const upcoming = data.steps[stepIdx];
       if (upcoming.decision && !decidedCurrent) {
         nextBtn.disabled = true;
-        nextBtn.textContent = "Choose an option to unlock Next Step";
-        const q = el("p", { style: "font-weight:600; margin-top:0.5rem;" }, upcoming.decision.question);
+        nextBtn.textContent = "Pick an answer above to unlock Next Step";
+        const q = el("p", { style: "font-weight:600; margin-top:0.5rem;" }, upcoming.decision.question || "Before revealing the next line, what should happen first?");
         const fb = el("div");
         const opts = el("div", { class: "choice-grid" });
         upcoming.decision.options.forEach((opt) => {
           const btn = el("button", { class: "choice-tile", type: "button" }, opt.label);
           btn.addEventListener("click", () => {
             fb.className = "feedback " + (opt.correct ? "feedback-correct" : "feedback-incorrect");
-            fb.textContent = opt.feedback;
+            renderRichText(fb, opt.feedback);
             if (opt.correct) {
               decidedCurrent = true;
               nextBtn.disabled = false;
@@ -284,33 +447,19 @@
         nextBtn.textContent = "Reveal Next Step";
       }
     }
-
-    nextBtn.addEventListener("click", () => {
-      if (stepIdx < data.steps.length) {
-        stepIdx++;
-        decidedCurrent = false;
-        renderState();
-      }
-    });
-
-    resetBtn.addEventListener("click", () => {
-      stepIdx = 0;
-      decidedCurrent = false;
-      renderState();
-    });
-
+    nextBtn.addEventListener("click", () => { if (stepIdx < data.steps.length) { stepIdx++; decidedCurrent = false; renderState(); } });
+    resetBtn.addEventListener("click", () => { stepIdx = 0; decidedCurrent = false; renderState(); });
     renderState();
     container.append(card);
+    return { destroy: () => { container.innerHTML = ""; } };
   }
 
-  // Component B: "Spot the Illegal Step" Debugger
+  // Component B: "Find the Mistake" Debugger
   function mountErrorDebugger(container, skillId, options = {}) {
     container.innerHTML = "";
-    let seed = options.seed || 5150;
-    let prob = global.Engine.generate(skillId, { seed, mode: "practice", variant: "error_debug" });
+    let prob = global.Engine.generate(skillId, { seed: options.seed || 5150, mode: "practice", variant: "error_debug" });
     let selectedLine = null;
     let proofShown = false;
-
     const card = el("div", { class: "card", "data-component": "error-debugger" });
 
     function render() {
@@ -323,28 +472,23 @@
         el("button", {
           class: "btn btn-sm btn-ghost",
           type: "button",
+          "data-pin-skill": prob.skill,
+          "data-pin-seed": String(prob.seed),
+          "data-pin-variant": "error_debug",
           html: `${pinIconSvg()}<span>Pin</span>`,
-          onclick: () => options.onPin && options.onPin({ skill: prob.skill, seed: prob.seed, mode: "practice", variant: "error_debug", context: "Error Debugger" })
+          onclick: () => options.onPin && options.onPin({ skill: prob.skill, seed: prob.seed, mode: "practice", variant: "error_debug", userAns: "", context: "Find the Mistake" })
         }),
         el("button", {
           class: "btn btn-sm",
           type: "button",
-          onclick: () => {
-            prob = global.Engine.generateTwin(prob);
-            selectedLine = null;
-            proofShown = false;
-            render();
-          }
+          onclick: () => { prob = global.Engine.generateTwin(prob); selectedLine = null; proofShown = false; render(); }
         }, "New Example")
       );
       header.append(titleWrap, actions);
       card.append(header);
-
-      card.append(el("p", { class: "muted", style: "font-size:0.92rem;" }, "Click the first line where an illegal mathematical step happens, then test it with a number:"));
+      card.append(el("p", { class: "muted", style: "font-size:0.92rem;" }, "One line below has a math mistake. Click the first line where it went wrong, then prove it with a number:"));
 
       const linesWrap = el("div", { role: "radiogroup", "aria-label": "Worked solution lines" });
-      const fb = el("div");
-
       prob.steps.forEach((st, idx) => {
         const btn = el("button", {
           class: "error-line-btn" + (selectedLine === idx ? " selected" : ""),
@@ -356,103 +500,89 @@
         const mathSpan = el("span");
         renderMath(mathSpan, st.latex, false);
         btn.append(badge, mathSpan);
-        btn.addEventListener("click", () => {
-          selectedLine = idx;
-          render();
-        });
+        btn.addEventListener("click", () => { selectedLine = idx; render(); });
         linesWrap.append(btn);
       });
       card.append(linesWrap);
 
       if (selectedLine !== null) {
         const isCorrectLine = selectedLine === prob.brokenIndex;
-        fb.className = "feedback " + (isCorrectLine ? "feedback-correct" : "feedback-incorrect");
+        const fb = el("div", { class: "feedback " + (isCorrectLine ? "feedback-correct" : "feedback-incorrect") });
         fb.textContent = isCorrectLine
-          ? `Caught it! Line ${prob.brokenIndex + 1} breaks the rule: ${prob.steps[prob.brokenIndex].annotation}`
-          : `Line ${selectedLine + 1} is not the first illegal step. Check the transition into Line ${prob.brokenIndex + 1}.`;
+          ? `Good catch! Line ${prob.brokenIndex + 1} broke the rule: ${prob.steps[prob.brokenIndex].annotation}`
+          : `Line ${selectedLine + 1} is not the first mistake. Look closely at Line ${prob.brokenIndex + 1}.`;
         card.append(fb);
       }
 
-      const proofBar = el("div", { class: "no-print", style: "margin-top:0.75rem; display:flex; gap:0.5rem; align-items:center;" });
-      const proofBtn = el("button", {
+      const proofBar = el("div", { class: "no-print", style: "margin-top:0.75rem; display:flex; gap:0.5rem;" });
+      proofBar.append(el("button", {
         class: "btn btn-sm btn-indigo",
         type: "button",
-        onclick: () => {
-          proofShown = true;
-          render();
-        }
-      }, "Test with a Number");
-      proofBar.append(proofBtn);
+        onclick: () => { proofShown = true; render(); }
+      }, "Test with a Number"));
       card.append(proofBar);
 
       if (proofShown && prob.proofCheck) {
         const pc = prob.proofCheck;
         const box = el("div", { class: "feedback feedback-needs_simplify" });
-        const prefix = pc.varName ? `Testing ${pc.varName} = ${pc.testValue}: ` : "Numerical check: ";
+        const prefix = pc.varName ? `Testing ${pc.varName} = ${pc.testValue}: ` : "Number check: ";
         box.innerHTML = `<strong>${prefix}</strong> Original = <span class="pc-orig"></span> vs. Broken Line = <span class="pc-brk"></span> &rarr; <strong>Mismatch!</strong>`;
         renderMath(box.querySelector(".pc-orig"), pc.originalResultLatex, false);
         renderMath(box.querySelector(".pc-brk"), pc.brokenResultLatex, false);
         card.append(box);
       }
     }
-
     render();
     container.append(card);
+    return { destroy: () => { container.innerHTML = ""; } };
   }
 
-  // Component C: 4-Box Word-Problem Scaffolder (Desktop Only)
+  // Component C: 4-Step Word-Problem Helper (Desktop Only)
   function mountWordScaffold(container, problem, options = {}) {
     container.innerHTML = "";
     const ws = problem.wordScaffold;
-    if (!ws) return;
+    if (!ws) return { destroy: () => {} };
     let modelPassed = false;
     let highlightClues = false;
 
     const card = el("div", { class: "card", "data-component": "word-scaffold" });
     const header = el("div", { class: "card-header" });
-    header.innerHTML = `<div><span class="badge badge-indigo">${problem.skill}</span> <strong>Step-by-Step Word Problem</strong></div>`;
-    header.append(
-      el("button", {
-        class: "btn btn-sm btn-ghost no-print",
-        type: "button",
-        html: `${pinIconSvg()}<span>Pin</span>`,
-        onclick: () => options.onPin && options.onPin({ skill: problem.skill, seed: problem.seed, mode: "practice", context: "4-Box Word Problem" })
-      })
-    );
+    header.innerHTML = `<div><span class="badge badge-indigo">${problem.skill}</span> <strong>4-Step Word-Problem Helper</strong></div>`;
+    header.append(el("button", {
+      class: "btn btn-sm btn-ghost no-print",
+      type: "button",
+      "data-pin-skill": problem.skill,
+      "data-pin-seed": String(problem.seed),
+      "data-pin-variant": "word_problem",
+      html: `${pinIconSvg()}<span>Pin</span>`,
+      onclick: () => options.onPin && options.onPin({ skill: problem.skill, seed: problem.seed, mode: "practice", variant: "word_problem", userAns: "", context: "4-Step Word-Problem Helper" })
+    }));
     card.append(header);
 
     const promptP = el("p", { class: "prose" }, problem.promptText);
-    const clueBtn = el("button", { class: "btn btn-sm no-print", type: "button" }, "Highlight Clue Phrases");
+    const clueBtn = el("button", { class: "btn btn-sm no-print", type: "button" }, "Highlight Clue Words");
     const clueBox = el("div", { class: "hidden", style: "margin:0.5rem 0; display:flex; gap:0.4rem; flex-wrap:wrap;" });
-    ws.cluePhrases.forEach((c) => {
-      clueBox.append(el("span", { class: "badge badge-amber" }, `${c.text} (${c.role})`));
-    });
-    clueBtn.addEventListener("click", () => {
-      highlightClues = !highlightClues;
-      clueBox.classList.toggle("hidden", !highlightClues);
-    });
+    ws.cluePhrases.forEach((c) => clueBox.append(el("span", { class: "badge badge-amber" }, `${c.text} (${c.role})`)));
+    clueBtn.addEventListener("click", () => { highlightClues = !highlightClues; clueBox.classList.toggle("hidden", !highlightClues); });
     card.append(promptP, clueBtn, clueBox);
 
-    // Box 1: Define
     const box1 = el("div", { class: "prompt-box" });
-    box1.innerHTML = `<strong>Box 1 — Define the Unknown:</strong> ${ws.varPrompt}`;
+    box1.innerHTML = `<strong>Step 1 — Name What You're Looking For:</strong> ${ws.varPrompt}`;
     const sel = el("select", { class: "input input-text", style: "margin-top:0.45rem; display:block;" });
     ws.varOptions.forEach((o) => sel.append(el("option", { value: o }, o)));
     box1.append(sel);
 
-    // Box 2: Build the Model
     const box2 = el("div", { class: "prompt-box" });
-    box2.innerHTML = `<strong>Box 2 — Build the Model:</strong> Enter the equation or expression:`;
+    box2.innerHTML = `<strong>Step 2 — Write the Math Sentence:</strong>`;
     const mRow = el("div", { class: "answer-row", style: "margin-top:0.5rem;" });
     const mInput = el("input", { class: "input", type: "text", placeholder: "e.g. 45 + 12m = 20 + 17m" });
-    const mBtn = el("button", { class: "btn btn-primary btn-sm", type: "button" }, "Check Model");
+    const mBtn = el("button", { class: "btn btn-primary btn-sm", type: "button" }, "Check Math Sentence");
     const mFb = el("div");
     mRow.append(mInput, mBtn);
     box2.append(mRow, mFb);
 
-    // Box 3 & 4 (locked until Box 2 passes)
     const box3 = el("div", { class: "prompt-box" });
-    box3.innerHTML = `<strong>Box 3 — Solve Step-by-Step:</strong> <span class="muted">(Unlocks after Box 2)</span>`;
+    box3.innerHTML = `<strong>Step 3 — Solve It:</strong> <span class="muted">(Unlocks after Step 2)</span>`;
     const sRow = el("div", { class: "answer-row", style: "margin-top:0.5rem;" });
     const sInput = el("input", { class: "input", type: "text", disabled: "true", placeholder: "Final value" });
     const sBtn = el("button", { class: "btn btn-primary btn-sm", type: "button", disabled: "true" }, "Check Solution");
@@ -461,13 +591,10 @@
     box3.append(sRow, sFb);
 
     const box4 = el("div", { class: "prompt-box" });
-    box4.innerHTML = `<strong>Box 4 — Reasonableness & Unit Check:</strong> ${ws.sanityQuestion}`;
-    const sanBtn = el("button", { class: "btn btn-sm", type: "button", disabled: "true", style: "margin-top:0.45rem;" }, "Verify Sanity Check");
+    box4.innerHTML = `<strong>Step 4 — Does Your Answer Make Sense?</strong> ${ws.sanityQuestion}`;
+    const sanBtn = el("button", { class: "btn btn-sm", type: "button", disabled: "true", style: "margin-top:0.45rem;" }, "Check Back In");
     const sanOut = el("div");
-    sanBtn.addEventListener("click", () => {
-      sanOut.className = "feedback feedback-correct";
-      sanOut.textContent = ws.sanityAnswer;
-    });
+    sanBtn.addEventListener("click", () => { sanOut.className = "feedback feedback-correct"; sanOut.textContent = ws.sanityAnswer; });
     box4.append(sanBtn, sanOut);
 
     mBtn.addEventListener("click", () => {
@@ -476,60 +603,52 @@
       if (uNorm && (uNorm.toLowerCase() === tNorm.toLowerCase() || uNorm.split("=").reverse().join("=") === tNorm)) {
         modelPassed = true;
         mFb.className = "feedback feedback-correct";
-        mFb.textContent = "Model verified! Boxes 3 and 4 are now unlocked.";
-        sInput.disabled = false;
-        sBtn.disabled = false;
-        sanBtn.disabled = false;
+        mFb.textContent = "Nice! Steps 3 and 4 are now unlocked.";
+        sInput.disabled = false; sBtn.disabled = false; sanBtn.disabled = false;
       } else {
         mFb.className = "feedback feedback-incorrect";
-        mFb.textContent = `Check your structure—expected form like: ${ws.modelCanonical}`;
+        mFb.textContent = `Check your setup — try a form like: ${ws.modelCanonical}`;
       }
     });
-
     sBtn.addEventListener("click", () => {
       if (!modelPassed) return;
       const res = global.Engine.grade(problem, sInput.value);
       sFb.className = "feedback feedback-" + res.status;
       sFb.textContent = res.feedback;
     });
-
     card.append(box1, box2, box3, box4);
     container.append(card);
+    return { destroy: () => { container.innerHTML = ""; } };
   }
 
-  // Component D: "Generate Another" Inline Concept Check
+  // Component D: "Try One Yourself" Quick Check
   function mountInlineCheck(container, skillId, options = {}) {
     container.innerHTML = "";
-    let seed = options.seed || Math.floor(Date.now() % 1000000);
-    let prob = global.Engine.generate(skillId, { seed, mode: "practice" });
-    let hintTier = 0; // 0 = none, 1 = hint1, 2 = hint2, 3 = full solution
+    let prob = global.Engine.generate(skillId, { seed: options.seed || Math.floor(Date.now() % 1000000), mode: "practice" });
+    let hintTier = 0;
     let consecutiveMisses = 0;
     let selectedMulti = new Set();
-
     const card = el("div", { class: "card", "data-component": "inline-check" });
 
     function render() {
       card.innerHTML = "";
       const header = el("div", { class: "card-header" });
-      header.innerHTML = `<div><span class="badge badge-teal">${prob.skill}</span> <strong>Quick Check</strong></div>`;
+      header.innerHTML = `<div><span class="badge badge-teal">${prob.skill}</span> <strong>Try One Yourself</strong></div>`;
       const topBtns = el("div", { class: "no-print", style: "display:flex; gap:0.4rem;" });
       topBtns.append(
         el("button", {
           class: "btn btn-sm btn-ghost",
           type: "button",
+          "data-pin-skill": prob.skill,
+          "data-pin-seed": String(prob.seed),
           html: `${pinIconSvg()}<span>Pin</span>`,
-          onclick: () => options.onPin && options.onPin({ skill: prob.skill, seed: prob.seed, mode: "practice", userAns: currentAnsVal(), context: "Inline Check" })
+          onclick: () => options.onPin && options.onPin({ skill: prob.skill, seed: prob.seed, mode: "practice", variant: "", userAns: currentAnsVal(), context: "Try One Yourself" })
         }),
         el("button", {
           class: "btn btn-sm",
           type: "button",
-          onclick: () => {
-            prob = global.Engine.generateTwin(prob);
-            hintTier = 0;
-            selectedMulti.clear();
-            render();
-          }
-        }, "Generate Another")
+          onclick: () => { prob = global.Engine.generateTwin(prob); hintTier = 0; selectedMulti.clear(); render(); }
+        }, "Try Another")
       );
       header.append(topBtns);
       card.append(header);
@@ -539,10 +658,7 @@
       const pMath = el("div", { class: "prompt-math" });
       renderMath(pMath, prob.promptLatex, true);
       pBox.append(pMath);
-      if (prob.svgData) {
-        const svgWrap = el("div", { html: renderProblemSvg(prob.svgData) });
-        pBox.append(svgWrap);
-      }
+      if (prob.svgData) pBox.append(el("div", { html: renderProblemSvg(prob.svgData) }));
       card.append(pBox);
 
       let inputEl = null;
@@ -552,26 +668,14 @@
 
       function updatePreview(val) {
         const target = previewEl.querySelector(".preview-math");
-        if (!val.trim()) {
-          target.className = "preview-math muted";
-          target.textContent = "Type your answer below";
-          return;
-        }
+        if (!val.trim()) { target.className = "preview-math muted"; target.textContent = "Type your answer below"; return; }
         const tex = rawInputToLatex(val);
-        if (tex === null) {
-          target.className = "preview-math muted";
-          target.textContent = val;
-        } else {
-          target.className = "preview-math";
-          renderMath(target, tex, false);
-        }
+        if (tex === null) { target.className = "preview-math muted"; target.textContent = val; }
+        else { target.className = "preview-math"; renderMath(target, tex, false); }
       }
-
       function currentAnsVal() {
         if (prob.inputType === "choice4") return selectedChoice || "";
-        if (prob.inputType === "multi_select") {
-          return selectedMulti.size ? Array.from(selectedMulti).sort((a, b) => a - b).join(", ") : "none";
-        }
+        if (prob.inputType === "multi_select") return selectedMulti.size ? Array.from(selectedMulti).sort((a, b) => a - b).join(", ") : "none";
         return inputEl ? inputEl.value : "";
       }
 
@@ -598,14 +702,9 @@
       } else if (prob.inputType === "multi_select") {
         const row = el("div", { class: "multi-select-row no-print" });
         [2, 3, 5, 9, 10].forEach((d) => {
-          const b = el("button", {
-            class: "divisor-chip" + (selectedMulti.has(d) ? " active" : ""),
-            type: "button",
-            "aria-pressed": String(selectedMulti.has(d))
-          }, String(d));
+          const b = el("button", { class: "divisor-chip" + (selectedMulti.has(d) ? " active" : ""), type: "button", "aria-pressed": String(selectedMulti.has(d)) }, String(d));
           b.addEventListener("click", () => {
-            if (selectedMulti.has(d)) selectedMulti.delete(d);
-            else selectedMulti.add(d);
+            if (selectedMulti.has(d)) selectedMulti.delete(d); else selectedMulti.add(d);
             b.classList.toggle("active", selectedMulti.has(d));
             b.setAttribute("aria-pressed", String(selectedMulti.has(d)));
           });
@@ -621,8 +720,7 @@
             const kb = el("button", { class: "context-key-btn", type: "button" }, k);
             kb.addEventListener("click", () => {
               if (!inputEl) return;
-              const ins = k === "·" ? " * " : k === "−" ? "-" : k;
-              inputEl.value += ins;
+              inputEl.value += k === "·" ? " * " : k === "−" ? "-" : k;
               inputEl.focus();
               updatePreview(inputEl.value);
             });
@@ -636,36 +734,22 @@
       if (prob.inputType !== "multi_select" && prob.inputType !== "choice4") {
         inputEl = el("input", { class: "input", type: "text", placeholder: "Enter exact answer...", "aria-label": "Answer input" });
         inputEl.addEventListener("input", () => updatePreview(inputEl.value));
-        inputEl.addEventListener("keydown", (e) => {
-          if (e.key === "Enter") checkAnswer();
-        });
+        inputEl.addEventListener("keydown", (e) => { if (e.key === "Enter") checkAnswer(); });
         ansRow.append(inputEl);
       }
-
       const checkBtn = el("button", { class: "btn btn-primary", type: "button", onclick: checkAnswer }, "Check");
-      const hintBtn = el("button", {
-        class: "btn",
-        type: "button",
-        onclick: () => {
-          hintTier = Math.min(3, hintTier + 1);
-          renderHints();
-        }
-      }, "Hint");
+      const hintBtn = el("button", { class: "btn", type: "button", onclick: () => { hintTier = Math.min(3, hintTier + 1); renderHints(); } }, "Hint 1");
       if (prob.inputType !== "choice4") ansRow.append(checkBtn);
       ansRow.append(hintBtn);
       card.append(ansRow, fb, hintWrap);
 
       function renderHints() {
         hintWrap.innerHTML = "";
-        if (hintTier >= 1 && prob.hints[0]) {
-          hintWrap.append(el("div", { class: "feedback feedback-needs_simplify" }, prob.hints[0]));
-        }
-        if (hintTier >= 2 && prob.hints[1]) {
-          hintWrap.append(el("div", { class: "feedback feedback-needs_simplify" }, prob.hints[1]));
-        }
+        if (hintTier >= 1 && prob.hints[0]) { const d = el("div", { class: "feedback feedback-needs_simplify" }); renderRichText(d, prob.hints[0]); hintWrap.append(d); }
+        if (hintTier >= 2 && prob.hints[1]) { const d = el("div", { class: "feedback feedback-needs_simplify" }); renderRichText(d, prob.hints[1]); hintWrap.append(d); }
         if (hintTier >= 3) {
           const solBox = el("div", { class: "prompt-box" });
-          solBox.innerHTML = `<strong>Full Solution (Guided):</strong>`;
+          solBox.innerHTML = `<strong>Full Solution:</strong>`;
           prob.steps.forEach((st) => {
             const row = el("div", { class: "step-line" });
             const m = el("span");
@@ -673,19 +757,16 @@
             row.append(m, el("span", { class: "muted", style: "font-size:0.86rem;" }, st.annotation));
             solBox.append(row);
           });
-          const twinBtn = el("button", {
+          solBox.append(el("button", {
             class: "btn btn-primary btn-sm",
             type: "button",
             style: "margin-top:0.5rem;",
             onclick: () => {
               if (global.Sync) global.Sync.recordPracticeResult(prob.skill, false, null, true);
               prob = global.Engine.generateTwin(prob);
-              hintTier = 0;
-              selectedMulti.clear();
-              render();
+              hintTier = 0; selectedMulti.clear(); render();
             }
-          }, "Practice Fresh Twin Problem");
-          solBox.append(twinBtn);
+          }, "Practice Fresh Twin Problem"));
           hintWrap.append(solBox);
           hintBtn.textContent = "Solution Shown";
           hintBtn.disabled = true;
@@ -706,23 +787,22 @@
           consecutiveMisses++;
           if (global.Sync) global.Sync.recordPracticeResult(prob.skill, false, res.misconceptionTag, false);
           if (consecutiveMisses >= 3 && options.onRefresher) {
-            const refBtn = el("button", {
+            fb.append(el("button", {
               class: "btn btn-sm",
               type: "button",
               style: "margin-left:0.65rem;",
               onclick: () => options.onRefresher(prob.skill)
-            }, "Need a quick refresher?");
-            fb.append(refBtn);
+            }, "Need a quick refresher?"));
           }
         }
       }
     }
-
     render();
     container.append(card);
+    return { destroy: () => { container.innerHTML = ""; } };
   }
 
-  // Component E: Side-by-Side Numeric vs. Algebraic Contrast Card
+  // Component E: "Numbers vs. Letters" Side-by-Side Card
   function mountContrastCard(container, data, options = {}) {
     container.innerHTML = "";
     let step = 1;
@@ -731,15 +811,16 @@
     function render() {
       card.innerHTML = "";
       const header = el("div", { class: "card-header" });
-      header.innerHTML = `<div><span class="badge badge-indigo">${data.skill}</span> <strong>${data.title}</strong></div>`;
-      header.append(
-        el("button", {
-          class: "btn btn-sm btn-ghost no-print",
-          type: "button",
-          html: `${pinIconSvg()}<span>Pin</span>`,
-          onclick: () => options.onPin && options.onPin({ skill: data.skill, seed: 2002, mode: "practice", context: "Contrast Card: " + data.id })
-        })
-      );
+      header.innerHTML = `<div><span class="badge badge-indigo">${data.skill}</span> <strong>Numbers vs. Letters: ${data.title}</strong></div>`;
+      header.append(el("button", {
+        class: "btn btn-sm btn-ghost no-print",
+        type: "button",
+        "data-pin-skill": data.skill,
+        "data-pin-seed": "2002",
+        "data-pin-variant": "contrast_card",
+        html: `${pinIconSvg()}<span>Pin</span>`,
+        onclick: () => options.onPin && options.onPin({ skill: data.skill, seed: 2002, mode: "practice", variant: "contrast_card", userAns: "", context: "Numbers vs. Letters: " + data.id })
+      }));
       card.append(header);
 
       const grid = el("div", { class: "contrast-grid" });
@@ -747,7 +828,6 @@
       const rightCol = el("div", { class: "prompt-box" });
       leftCol.innerHTML = `<div class="badge badge-teal" style="margin-bottom:0.5rem;">${data.leftTitle}</div>`;
       rightCol.innerHTML = `<div class="badge badge-indigo" style="margin-bottom:0.5rem;">${data.rightTitle}</div>`;
-
       for (let i = 0; i < step; i++) {
         const st = data.steps[i];
         const lRow = el("div", { style: "margin:0.45rem 0;" });
@@ -759,1540 +839,3173 @@
       }
       grid.append(leftCol, rightCol);
       card.append(grid);
-
-      const note = el("p", { class: "muted", style: "margin-top:0.5rem; font-size:0.9rem;" }, data.steps[step - 1].note);
+      card.append(el("p", { class: "muted", style: "margin-top:0.5rem; font-size:0.9rem;" }, data.steps[step - 1].note));
       const nav = el("div", { class: "no-print", style: "display:flex; gap:0.5rem;" });
       nav.append(
-        el("button", { class: "btn btn-sm", type: "button", disabled: step <= 1 ? "true" : null, onclick: () => { step--; render(); } }, "Step Back"),
-        el("button", { class: "btn btn-primary btn-sm", type: "button", disabled: step >= data.steps.length ? "true" : null, onclick: () => { step++; render(); } }, "Step Forward")
+        el("button", { class: "btn btn-sm", type: "button", disabled: step <= 1 ? "true" : null, onclick: () => { step--; render(); } }, "Back"),
+        el("button", { class: "btn btn-primary btn-sm", type: "button", disabled: step >= data.steps.length ? "true" : null, onclick: () => { step++; render(); } }, "Next Step")
       );
-      card.append(note, nav);
+      card.append(nav);
     }
-
     render();
     container.append(card);
+    return { destroy: () => { container.innerHTML = ""; } };
   }
 
   // =========================================================================
-  // 3. UNIT 0 SVG LAB: 12×12 Latency Heatmap & Clickable Prime Factor Tree
+  // 4. BATCH 1 GUIDED MICRO-LABS: UNITS 0–2 (U0.M1–U2.M2)
   // =========================================================================
 
-  function createUnit0Widget(container, options = {}) {
-    let activeTab = "heatmap"; // "heatmap" | "tree"
-    let selectedCell = { a: 7, b: 8 };
-    let treeRootVal = 72;
-    let treeNodes = null;
-    let history = [];
+  // U0.M1 — My Slow Facts Grid (U0.S1)
+  function createU0M1(container, options = {}) {
+    let selected = null;
+    let exploreOpen = false;
+    const shell = el("section");
 
-    function initTree(n) {
-      treeRootVal = n;
-      treeNodes = { id: "r", val: n, left: null, right: null };
-      history = [];
+    function render() {
+      const prof = global.Sync ? global.Sync.getProfile() : { u0Heatmap: {} };
+      const map = prof.u0Heatmap || {};
+      const a = selected ? selected.a : 7;
+      const b = selected ? selected.b : 8;
+      const halfB = Math.floor(b / 2);
+      const trick = b % 2 === 0
+        ? `$${a} \\times ${b}$ is just $${a} \\times ${halfB}$ doubled: $${a * halfB} + ${a * halfB} = ${a * b}$.`
+        : `$${a} \\times ${b}$ is $${a} \\times ${b - 1} + ${a} = ${a * (b - 1)} + ${a} = ${a * b}$.`;
+
+      renderMicroLabFrame(shell, {
+        id: "U0.M1",
+        skill: "U0.S1",
+        seed: a * 100 + b,
+        title: "My Slow Facts Grid",
+        goal: "Spot the handful of multiplication facts that slow you down so you only practice what you actually need.",
+        missionCount: 1,
+        missionIndex: 0,
+        stepIndex: selected ? 1 : 0,
+        totalSteps: 2,
+        missionComplete: Boolean(selected),
+        stepText: selected
+          ? `Notice its mirror twin ($${b} \\times ${a}$) lit up too — learning one fixes both.`
+          : "Click any square on your grid (try $7 \\times 8$ or any red/yellow square).",
+        takeawayLatex: `${a} \\times ${b} = ${b} \\times ${a} = ${a * b}`,
+        takeawayText: selected ? trick : "Click a square above to see a fast mental breakup trick for that fact.",
+        takeawayTone: selected ? "teal" : "",
+        onPin: options.onPin,
+        onReset: () => { selected = null; render(); },
+        exploreOpen,
+        exploreLabel: "Quick Fact Warm-Up",
+        onToggleExplore: () => { exploreOpen = !exploreOpen; render(); },
+        buildStage: (stage) => {
+          const cellSz = 26, pad = 28, svgW = pad + 12 * cellSz + 10, svgH = pad + 12 * cellSz + 10;
+          let svg = `<rect width="${svgW}" height="${svgH}" fill="var(--svg-bg)"/>`;
+          for (let i = 1; i <= 12; i++) {
+            svg += `<text x="${pad + (i - 0.5) * cellSz}" y="18" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-muted)">${i}</text>`;
+            svg += `<text x="14" y="${pad + (i - 0.5) * cellSz + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-muted)">${i}</text>`;
+          }
+          for (let r = 1; r <= 12; r++) {
+            for (let c = 1; c <= 12; c++) {
+              const ms = map[`${r}x${c}`] || map[`${c}x${r}`];
+              let fill = "var(--svg-bg)", tFill = "var(--svg-text)";
+              if (ms !== undefined) {
+                if (ms < 2000) { fill = "var(--tint-teal)"; tFill = "var(--accent-teal)"; }
+                else if (ms <= 4000) { fill = "var(--tint-amber)"; tFill = "var(--accent-amber)"; }
+                else { fill = "var(--tint-crimson)"; tFill = "var(--accent-crimson)"; }
+              }
+              const isSel = selected && ((r === selected.a && c === selected.b) || (r === selected.b && c === selected.a));
+              const stroke = isSel ? "var(--accent-indigo)" : "var(--svg-grid)";
+              const x = pad + (c - 1) * cellSz, y = pad + (r - 1) * cellSz;
+              svg += `<g class="hm-cell" data-r="${r}" data-c="${c}" tabindex="0" role="button" aria-label="${r} times ${c} equals ${r * c}" style="cursor:pointer;">
+                <rect x="${x}" y="${y}" width="${cellSz - 2}" height="${cellSz - 2}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 2.4 : 1}"/>
+                <text x="${x + (cellSz - 2) / 2}" y="${y + 16}" text-anchor="middle" font-size="10" font-weight="600" fill="${tFill}" class="tabular">${r * c}</text>
+              </g>`;
+            }
+          }
+          stage.innerHTML = `<svg viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="My Slow Facts 12 by 12 Grid">${svg}</svg>`;
+          stage.querySelectorAll(".hm-cell").forEach((g) => {
+            const pick = () => { selected = { a: Number(g.dataset.r), b: Number(g.dataset.c) }; render(); };
+            g.addEventListener("click", pick);
+            g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+          });
+        },
+        buildControls: (ctrl) => {
+          ctrl.innerHTML = `<span class="badge badge-teal">&lt;2s Fast</span> <span class="badge badge-amber">2–4s Slow</span> <span class="badge badge-crimson">&gt;4s Focus Here</span>`;
+          if (!selected) {
+            ctrl.append(el("button", {
+              class: "move-chip",
+              type: "button",
+              "data-next-action": "true",
+              onclick: () => { selected = { a: 7, b: 8 }; render(); }
+            }, "Inspect 7 × 8"));
+          }
+        },
+        buildExplore: (drawer) => {
+          drawer.append(el("span", { class: "muted", style: "font-size:0.88rem;" }, "Tap any tricky pair to see its breakup trick:"));
+          [[6, 7], [7, 8], [8, 9], [7, 12], [9, 12]].forEach(([x, y]) => {
+            drawer.append(el("button", { class: "factor-chip", type: "button", onclick: () => { selected = { a: x, b: y }; render(); } }, `${x} × ${y}`));
+          });
+        }
+      });
     }
-    initTree(72);
+    render();
+    container.append(shell);
+    return {
+      loadMission: () => { selected = null; render(); },
+      toggleExplore: (open) => { exploreOpen = open !== undefined ? Boolean(open) : !exploreOpen; render(); },
+      reset: () => { selected = null; render(); },
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
+  }
+
+  // U0.M2 — Factor Tree Builder (U0.S2 / U0.S3)
+  function createU0M2(container, options = {}) {
+    const missions = [72, 108, 91];
+    let mIdx = options.initialMission || 0;
+    let rootVal = missions[mIdx];
+    let tree = { id: "r", val: rootVal, left: null, right: null };
+    let selectedId = "r";
+    let collapsed = false;
+    let history = [];
+    let exploreOpen = false;
+    let customMsg = "";
+    const shell = el("section");
 
     function isPrimeNum(n) {
       if (n < 2) return false;
       for (let i = 2; i * i <= n; i++) if (n % i === 0) return false;
       return true;
     }
-
-    function allLeavesPrime(node) {
-      if (!node.left && !node.right) return isPrimeNum(node.val);
-      return allLeavesPrime(node.left) && allLeavesPrime(node.right);
+    function findNode(n, id) {
+      if (n.id === id) return n;
+      return (n.left && findNode(n.left, id)) || (n.right && findNode(n.right, id)) || null;
     }
-
-    function collectLeaves(node, acc = []) {
-      if (!node.left && !node.right) acc.push(node.val);
-      else {
-        collectLeaves(node.left, acc);
-        collectLeaves(node.right, acc);
-      }
+    function firstCompositeLeaf(n) {
+      if (!n.left && !n.right) return isPrimeNum(n.val) ? null : n;
+      return firstCompositeLeaf(n.left) || firstCompositeLeaf(n.right);
+    }
+    function collectLeaves(n, acc = []) {
+      if (!n.left && !n.right) acc.push(n.val);
+      else { collectLeaves(n.left, acc); collectLeaves(n.right, acc); }
       return acc;
     }
-
-    function cloneTree(n) {
-      return JSON.parse(JSON.stringify(n));
+    function initNum(n) {
+      rootVal = n;
+      tree = { id: "r", val: n, left: null, right: null };
+      selectedId = "r";
+      collapsed = false;
+      history = [];
+      customMsg = "";
     }
-
-    function findNode(node, id) {
-      if (node.id === id) return node;
-      if (node.left) {
-        const l = findNode(node.left, id);
-        if (l) return l;
+    function splitSelected(a, b) {
+      const target = findNode(tree, selectedId) || firstCompositeLeaf(tree);
+      if (!target || isPrimeNum(target.val)) return;
+      if (Number.isInteger(a) && Number.isInteger(b) && a > 1 && b > 1 && a * b === target.val) {
+        history.push(JSON.parse(JSON.stringify(tree)));
+        target.left = { id: target.id + "L", val: a, left: null, right: null };
+        target.right = { id: target.id + "R", val: b, left: null, right: null };
+        const nextComp = firstCompositeLeaf(tree);
+        selectedId = nextComp ? nextComp.id : null;
+        customMsg = `Split $${target.val} = ${a} \\cdot ${b}$.`;
+        render();
+      } else {
+        customMsg = `Try two whole numbers greater than 1 that multiply to $${target.val}$.`;
+        render();
       }
-      if (node.right) return findNode(node.right, id);
-      return null;
     }
-
-    const shell = el("section", { class: "widget-shell" });
+    function undo() {
+      if (!history.length) return;
+      tree = history.pop();
+      collapsed = false;
+      const nc = firstCompositeLeaf(tree);
+      selectedId = nc ? nc.id : null;
+      customMsg = "Undid last split.";
+      render();
+    }
 
     function render() {
-      shell.innerHTML = "";
-      const header = el("div", { class: "widget-header" });
-      const title = el("div");
-      title.innerHTML = `<span class="badge badge-indigo">U0</span> <strong>Fluency Heatmap & Prime Factor Tree</strong>`;
+      const compLeaf = firstCompositeLeaf(tree);
+      const activeNode = (selectedId && findNode(tree, selectedId)) || compLeaf;
+      const allPrime = !compLeaf;
+      const leaves = collectLeaves(tree);
+      const counts = {};
+      leaves.forEach((p) => { counts[p] = (counts[p] || 0) + 1; });
+      const primes = Object.keys(counts).map(Number).sort((a, b) => a - b);
+      const expTex = `${rootVal} = ` + primes.map((p) => (counts[p] === 1 ? `${p}` : `${p}^{${counts[p]}}`)).join(" \\cdot ");
+      const stepIdx = !allPrime ? (history.length === 0 ? 0 : 1) : (collapsed ? 2 : 2);
 
-      const tabs = el("div", { class: "preset-bar no-print" });
-      tabs.append(
-        el("button", { class: "preset-pill" + (activeTab === "heatmap" ? " active" : ""), type: "button", onclick: () => { activeTab = "heatmap"; render(); } }, "12×12 Heatmap"),
-        el("button", { class: "preset-pill" + (activeTab === "tree" ? " active" : ""), type: "button", onclick: () => { activeTab = "tree"; render(); } }, "Prime Factor Tree"),
-        el("button", {
-          class: "btn btn-sm btn-ghost",
-          type: "button",
-          html: `${pinIconSvg()}<span>Pin</span>`,
-          onclick: () => options.onPin && options.onPin({ skill: activeTab === "heatmap" ? "U0.S1" : "U0.S3", seed: treeRootVal, mode: "practice", context: "Unit 0 SVG Lab" })
-        })
-      );
-      header.append(title, tabs);
-      shell.append(header);
-
-      if (activeTab === "heatmap") {
-        renderHeatmap();
-      } else {
-        renderFactorTree();
-      }
-    }
-
-    function renderHeatmap() {
-      const prof = global.Sync ? global.Sync.getProfile() : { u0Heatmap: {} };
-      const map = prof.u0Heatmap || {};
-      const stage = el("div", { class: "widget-stage" });
-
-      const cellSz = 26;
-      const pad = 28;
-      const svgW = pad + 12 * cellSz + 10;
-      const svgH = pad + 12 * cellSz + 10;
-      let cellsSvg = "";
-
-      for (let i = 1; i <= 12; i++) {
-        cellsSvg += `<text x="${pad + (i - 0.5) * cellSz}" y="18" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-muted)">${i}</text>`;
-        cellsSvg += `<text x="14" y="${pad + (i - 0.5) * cellSz + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-muted)">${i}</text>`;
-      }
-
-      for (let r = 1; r <= 12; r++) {
-        for (let c = 1; c <= 12; c++) {
-          const ms = map[`${r}x${c}`] || map[`${c}x${r}`];
-          let fill = "var(--bg-card)";
-          let textFill = "var(--text-primary)";
-          if (ms !== undefined) {
-            if (ms < 2000) {
-              fill = "var(--tint-teal)";
-              textFill = "var(--accent-teal)";
-            } else if (ms <= 4000) {
-              fill = "var(--tint-amber)";
-              textFill = "var(--accent-amber)";
-            } else {
-              fill = "var(--tint-crimson)";
-              textFill = "var(--accent-crimson)";
+      renderMicroLabFrame(shell, {
+        id: "U0.M2",
+        skill: "U0.S3",
+        seed: rootVal,
+        title: "Factor Tree Builder",
+        goal: "Break a number all the way down until only prime numbers are left.",
+        missionCount: missions.length,
+        missionIndex: mIdx,
+        stepIndex: stepIdx,
+        totalSteps: 3,
+        missionComplete: allPrime && collapsed,
+        stepText: !allPrime
+          ? `Click a Quick-Try divisor below (or enter a factor pair) to split the glowing yellow $${activeNode.val}$.`
+          : !collapsed
+          ? "Every bottom circle is prime (teal)! Click Write with Exponents to group matching primes."
+          : `Finished! Every prime leaf combined cleanly into $${expTex}$.`,
+        takeawayLatex: collapsed ? expTex : `${rootVal} = ${leaves.join(" \\cdot ")}`,
+        takeawayText: customMsg || (allPrime ? "All bottom leaves are prime numbers — no composite numbers left!" : `Composite numbers (yellow) still divide evenly; prime numbers (teal) cannot be split further.`),
+        takeawayTone: collapsed ? "teal" : allPrime ? "teal" : "",
+        canUndo: history.length > 0,
+        onUndo: undo,
+        onPin: options.onPin,
+        onReset: () => { initNum(rootVal); render(); },
+        onNextMission: () => { mIdx = (mIdx + 1) % missions.length; initNum(missions[mIdx]); render(); },
+        exploreOpen,
+        exploreLabel: "Try Your Own Number (12–144)",
+        onToggleExplore: () => { exploreOpen = !exploreOpen; render(); },
+        buildStage: (stage) => {
+          const nodesList = [], edgesList = [];
+          function layout(node, depth, xMin, xMax) {
+            const x = (xMin + xMax) / 2, y = 32 + depth * 56;
+            nodesList.push({ node, x, y });
+            if (node.left && node.right) {
+              const mid = (xMin + xMax) / 2;
+              edgesList.push({ x1: x, y1: y + 18, x2: (xMin + mid) / 2, y2: 32 + (depth + 1) * 56 - 18 });
+              edgesList.push({ x1: x, y1: y + 18, x2: (mid + xMax) / 2, y2: 32 + (depth + 1) * 56 - 18 });
+              layout(node.left, depth + 1, xMin, mid);
+              layout(node.right, depth + 1, mid, xMax);
             }
           }
-          const isSel = (r === selectedCell.a && c === selectedCell.b) || (r === selectedCell.b && c === selectedCell.a);
-          const stroke = isSel ? "var(--accent-indigo)" : "var(--svg-grid)";
-          const sw = isSel ? 2.2 : 1;
-          const x = pad + (c - 1) * cellSz;
-          const y = pad + (r - 1) * cellSz;
-          cellsSvg += `<g class="hm-cell" data-r="${r}" data-c="${c}" tabindex="0" role="button" aria-label="${r} times ${c} equals ${r * c}" style="cursor:pointer;">
-            <rect x="${x}" y="${y}" width="${cellSz - 2}" height="${cellSz - 2}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>
-            <text x="${x + (cellSz - 2) / 2}" y="${y + 16}" text-anchor="middle" font-size="10" font-weight="600" fill="${textFill}" class="tabular">${r * c}</text>
-          </g>`;
-        }
-      }
-
-      stage.innerHTML = `<svg viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="12 by 12 Multiplication Latency Heatmap">${cellsSvg}</svg>`;
-      stage.querySelectorAll(".hm-cell").forEach((g) => {
-        const pick = () => {
-          selectedCell = { a: Number(g.dataset.r), b: Number(g.dataset.c) };
-          render();
-        };
-        g.addEventListener("click", pick);
-        g.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); }
-        });
-      });
-
-      const a = selectedCell.a;
-      const b = selectedCell.b;
-      const halfB = Math.floor(b / 2);
-      const cue =
-        b % 2 === 0
-          ? `${a} × ${b} = (${a} × ${halfB}) × 2 = ${a * halfB} × 2 = ${a * b}`
-          : `${a} × ${b} = (${a} × ${b - 1}) + ${a} = ${a * (b - 1)} + ${a} = ${a * b}`;
-      const strip = el("div", { class: "widget-prompt-strip tabular", "aria-live": "polite" });
-      strip.innerHTML = `<strong>Selected Fact:</strong> ${a} × ${b} = ${a * b} (commutative twin: ${b} × ${a}) &nbsp;|&nbsp; <strong>Mental Cue:</strong> ${cue}`;
-
-      const legend = el("div", { class: "no-print", style: "display:flex; gap:0.5rem; margin-top:0.65rem; flex-wrap:wrap; align-items:center;" });
-      legend.innerHTML = `<span class="badge badge-teal">&lt;2.0s Automatic</span> <span class="badge badge-amber">2–4s Hesitant</span> <span class="badge badge-crimson">&gt;4s Bottleneck</span>`;
-      shell.append(stage, strip, legend);
-    }
-
-    function renderFactorTree() {
-      const presets = el("div", { class: "preset-bar no-print", style: "margin-bottom:0.75rem;" });
-      [
-        { label: "Preset 1: 72", n: 72 },
-        { label: "Preset 2: 91 (Sneaky)", n: 91 },
-        { label: "Preset 3: 108", n: 108 }
-      ].forEach((p) => {
-        presets.append(
-          el("button", {
-            class: "preset-pill" + (treeRootVal === p.n ? " active" : ""),
-            type: "button",
-            onclick: () => { initTree(p.n); render(); }
-          }, p.label)
-        );
-      });
-      presets.append(
-        el("button", {
-          class: "btn btn-sm",
-          type: "button",
-          disabled: history.length === 0 ? "true" : null,
-          onclick: () => { if (history.length) { treeNodes = history.pop(); render(); } }
-        }, "Undo"),
-        el("button", { class: "btn btn-sm", type: "button", onclick: () => { initTree(treeRootVal); render(); } }, "Reset")
-      );
-      shell.append(presets);
-
-      // Compute layout coordinates for binary tree
-      const nodesList = [];
-      const edgesList = [];
-      function layout(node, depth, xMin, xMax) {
-        const x = (xMin + xMax) / 2;
-        const y = 36 + depth * 64;
-        nodesList.push({ node, x, y });
-        if (node.left && node.right) {
-          const mid = (xMin + xMax) / 2;
-          const lx = (xMin + mid) / 2;
-          const rx = (mid + xMax) / 2;
-          const ny = 36 + (depth + 1) * 64;
-          edgesList.push({ x1: x, y1: y + 18, x2: lx, y2: ny - 18 });
-          edgesList.push({ x1: x, y1: y + 18, x2: rx, y2: ny - 18 });
-          layout(node.left, depth + 1, xMin, mid);
-          layout(node.right, depth + 1, mid, xMax);
-        }
-      }
-      layout(treeNodes, 0, 20, 700);
-
-      let svgBody = "";
-      edgesList.forEach((e) => {
-        svgBody += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="var(--svg-axis)" stroke-width="2"/>`;
-      });
-      nodesList.forEach(({ node, x, y }) => {
-        const isLeaf = !node.left && !node.right;
-        const prime = isPrimeNum(node.val);
-        const fill = isLeaf ? (prime ? "var(--tint-teal)" : "var(--tint-amber)") : "var(--bg-card)";
-        const stroke = isLeaf ? (prime ? "var(--accent-teal)" : "var(--accent-amber)") : "var(--svg-axis)";
-        const textFill = isLeaf ? (prime ? "var(--accent-teal)" : "var(--accent-amber)") : "var(--text-primary)";
-        const clickable = isLeaf && !prime;
-        svgBody += `<g class="ft-node" data-id="${node.id}" ${clickable ? 'tabindex="0" role="button" style="cursor:pointer;"' : ""}>
-          <circle cx="${x}" cy="${y}" r="20" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>
-          <text x="${x}" y="${y + 5}" text-anchor="middle" font-size="14" font-weight="700" fill="${textFill}" class="tabular">${node.val}</text>
-        </g>`;
-      });
-
-      const stage = el("div", { class: "widget-stage" });
-      stage.innerHTML = `<svg viewBox="0 0 720 260" role="img" aria-label="Interactive Prime Factor Tree">${svgBody}</svg>`;
-
-      const splitBar = el("div", { class: "no-print", style: "margin-top:0.65rem;" });
-      stage.querySelectorAll(".ft-node[role='button']").forEach((g) => {
-        const openSplit = () => {
-          const target = findNode(treeNodes, g.dataset.id);
-          if (!target) return;
-          splitBar.innerHTML = "";
-          const row = el("div", { class: "answer-row" });
-          const f1 = el("input", { class: "input", type: "number", placeholder: `Factor 1 of ${target.val}`, style: "max-width:160px;" });
-          const f2 = el("input", { class: "input", type: "number", placeholder: `Factor 2 of ${target.val}`, style: "max-width:160px;" });
-          const err = el("span", { class: "muted", style: "font-size:0.88rem; align-self:center;" });
-          const apply = el("button", { class: "btn btn-primary btn-sm", type: "button" }, `Split ${target.val}`);
-          apply.addEventListener("click", () => {
-            const a = Number(f1.value);
-            const b = Number(f2.value);
-            if (Number.isInteger(a) && Number.isInteger(b) && a > 1 && b > 1 && a * b === target.val) {
-              history.push(cloneTree(treeNodes));
-              target.left = { id: target.id + "L", val: a, left: null, right: null };
-              target.right = { id: target.id + "R", val: b, left: null, right: null };
-              render();
-            } else {
-              err.textContent = `Enter two integers > 1 whose product is ${target.val}.`;
-            }
+          layout(tree, 0, 20, 660);
+          let svg = `<rect width="680" height="240" fill="var(--svg-bg)"/>`;
+          edgesList.forEach((e) => { svg += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="var(--svg-axis)" stroke-width="2"/>`; });
+          nodesList.forEach(({ node, x, y }) => {
+            const isLeaf = !node.left && !node.right;
+            const prime = isPrimeNum(node.val);
+            const isSel = activeNode && activeNode.id === node.id;
+            const fill = isLeaf ? (prime ? "var(--tint-teal)" : "var(--tint-amber)") : "var(--svg-bg)";
+            const stroke = isSel ? "var(--accent-indigo)" : isLeaf ? (prime ? "var(--accent-teal)" : "var(--accent-amber)") : "var(--svg-axis)";
+            const tFill = isLeaf ? (prime ? "var(--accent-teal)" : "var(--accent-amber)") : "var(--svg-text)";
+            svg += `<g class="ft-node" data-id="${node.id}" ${isLeaf && !prime ? 'tabindex="0" role="button" style="cursor:pointer;"' : ""}>
+              <circle cx="${x}" cy="${y}" r="19" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 3 : 2}"/>
+              <text x="${x}" y="${y + 5}" text-anchor="middle" font-size="13" font-weight="700" fill="${tFill}" class="tabular">${node.val}</text>
+            </g>`;
           });
-          row.append(f1, f2, apply, err);
-          splitBar.append(row);
-          f1.focus();
-        };
-        g.addEventListener("click", openSplit);
-        g.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSplit(); }
-        });
+          stage.innerHTML = `<svg viewBox="0 0 680 240" role="img" aria-label="Factor Tree Builder">${svg}</svg>`;
+          stage.querySelectorAll(".ft-node[role='button']").forEach((g) => {
+            const pick = () => { selectedId = g.dataset.id; render(); };
+            g.addEventListener("click", pick);
+            g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+          });
+        },
+        buildControls: (ctrl) => {
+          if (!allPrime && activeNode) {
+            ctrl.append(el("span", { style: "font-size:0.88rem; font-weight:600;" }, `Quick-Try Divisors for ${activeNode.val}:`));
+            let pulsed = false;
+            [2, 3, 5, 7].forEach((d) => {
+              const fits = activeNode.val % d === 0 && activeNode.val !== d;
+              const isNext = fits && !pulsed;
+              if (isNext) pulsed = true;
+              ctrl.append(el("button", {
+                class: "factor-chip" + (fits ? "" : " dimmed"),
+                type: "button",
+                "data-next-action": isNext ? "true" : null,
+                onclick: () => {
+                  if (fits) splitSelected(d, activeNode.val / d);
+                  else { customMsg = `${activeNode.val} ÷ ${d} leaves a remainder — try another divisor!`; render(); }
+                }
+              }, `÷ ${d}`));
+            });
+          } else if (allPrime && !collapsed) {
+            ctrl.append(el("button", {
+              class: "btn btn-primary btn-sm",
+              type: "button",
+              "data-next-action": "true",
+              onclick: () => { collapsed = true; customMsg = `Grouped matching primes into exponents: $${expTex}$.`; render(); }
+            }, "Write with Exponents"));
+          }
+        },
+        buildExplore: (drawer) => {
+          const inp = el("input", { class: "input", type: "number", min: "12", max: "144", value: String(rootVal), style: "max-width:110px;", "aria-label": "Custom composite number" });
+          const go = el("button", {
+            class: "btn btn-sm btn-primary",
+            type: "button",
+            onclick: () => {
+              const v = Number(inp.value);
+              if (Number.isInteger(v) && v >= 12 && v <= 144 && !isPrimeNum(v)) { initNum(v); render(); }
+              else { customMsg = "Pick a composite whole number between 12 and 144."; render(); }
+            }
+          }, "Build Tree");
+          drawer.append(el("span", { class: "muted", style: "font-size:0.86rem;" }, "Number (12–144):"), inp, go);
+        }
       });
-
-      const strip = el("div", { class: "widget-prompt-strip", "aria-live": "polite" });
-      if (allLeavesPrime(treeNodes)) {
-        const leaves = collectLeaves(treeNodes);
-        const counts = {};
-        leaves.forEach((p) => { counts[p] = (counts[p] || 0) + 1; });
-        const primes = Object.keys(counts).map(Number).sort((a, b) => a - b);
-        const tex = `${treeRootVal} = ` + primes.map((p) => (counts[p] === 1 ? `${p}` : `${p}^{${counts[p]}}`)).join(" \\cdot ");
-        strip.innerHTML = `<strong style="color:var(--accent-teal);">All leaves are prime!</strong> <span class="ft-final"></span>`;
-        renderMath(strip.querySelector(".ft-final"), tex, false);
-      } else {
-        strip.textContent = "Click any amber composite node to split it into two factors (> 1) until every leaf turns teal (prime).";
-      }
-
-      shell.append(stage, splitBar, strip);
     }
-
+    const cleanKey = attachCtrlZ(shell, undo);
     render();
     container.append(shell);
     return {
-      loadPreset: (idx) => {
-        activeTab = "tree";
-        initTree([72, 91, 108][idx] || 72);
-        render();
-      },
-      reset: () => { initTree(treeRootVal); render(); },
-      undo: () => { if (history.length) { treeNodes = history.pop(); render(); } },
-      destroy: () => { container.innerHTML = ""; }
+      loadMission: (i) => { mIdx = i % missions.length; initNum(missions[mIdx]); render(); },
+      toggleExplore: (open) => { exploreOpen = open !== undefined ? Boolean(open) : !exploreOpen; render(); },
+      reset: () => { initNum(rootVal); render(); },
+      undo,
+      destroy: () => { cleanKey(); container.innerHTML = ""; }
     };
   }
 
-  // =========================================================================
-  // 4. UNIT 1 SVG LAB: Directed Vector Number Line ([-20, 20])
-  // =========================================================================
+  // U1.M1 — Distance from Zero Ruler (U1.S1)
+  function createU1M1(container, options = {}) {
+    let val = -6;
+    let flippedOnce = false;
+    let exploreOpen = false;
+    const shell = el("section");
 
-  function createUnit1Widget(container, options = {}) {
-    let a = -6;
-    let b = 4;
-    let op = "-"; // "+" | "-"
-    let showRewrite = true;
-    let showAbsDist = false;
-    let activePreset = 0;
-
-    const presets = [
-      { label: "Preset 1: -6 - 4", a: -6, b: 4, op: "-" },
-      { label: "Preset 2: 3 - (-4)", a: 3, b: -4, op: "-" },
-      { label: "Preset 3: -8 + 3", a: -8, b: 3, op: "+" }
-    ];
-
-    const shell = el("section", { class: "widget-shell" });
-
-    function toX(val) {
-      // Map [-20, 20] -> [30, 690]
-      return 30 + ((val + 20) / 40) * 660;
-    }
+    function toX(v) { return 40 + ((v + 12) / 24) * 600; }
 
     function render() {
-      shell.innerHTML = "";
-      const effB = op === "-" ? -b : b;
-      const sum = a + effB;
-
-      const header = el("div", { class: "widget-header" });
-      header.innerHTML = `<div><span class="badge badge-indigo">U1</span> <strong>Directed Vector Number Line</strong></div>`;
-      const pBar = el("div", { class: "preset-bar no-print" });
-      presets.forEach((p, idx) => {
-        pBar.append(
-          el("button", {
-            class: "preset-pill" + (activePreset === idx ? " active" : ""),
-            type: "button",
-            onclick: () => {
-              activePreset = idx;
-              a = p.a;
-              b = p.b;
-              op = p.op;
-              render();
-            }
-          }, p.label)
-        );
+      const dist = Math.abs(val);
+      renderMicroLabFrame(shell, {
+        id: "U1.M1",
+        skill: "U1.S1",
+        seed: 1101,
+        title: "Distance from Zero Ruler",
+        goal: "See why absolute value is always positive — it just measures distance from zero.",
+        missionCount: 1,
+        missionIndex: 0,
+        stepIndex: flippedOnce ? 1 : 0,
+        totalSteps: 2,
+        missionComplete: flippedOnce,
+        stepText: flippedOnce
+          ? `Both $${-dist}$ and $+${dist}$ are exactly $${dist}$ steps from $0$, so $|${val}| = ${dist}$.`
+          : `Count how many steps $${val}$ is from $0$, then click Flip Sign to jump to its opposite.`,
+        takeawayLatex: `|${val}| = ${dist}`,
+        takeawayText: flippedOnce
+          ? `Flipping the sign jumped to $${val}$, and the distance bracket stayed $${dist}$ steps from zero.`
+          : `$${val}$ sits $${dist}$ steps ${val < 0 ? "left" : "right"} of zero.`,
+        takeawayTone: flippedOnce ? "teal" : "",
+        onPin: options.onPin,
+        onReset: () => { val = -6; flippedOnce = false; render(); },
+        exploreOpen,
+        exploreLabel: "Try Your Own Number",
+        onToggleExplore: () => { exploreOpen = !exploreOpen; render(); },
+        buildStage: (stage) => {
+          let ticks = "";
+          for (let i = -12; i <= 12; i++) {
+            const x = toX(i), maj = i % 2 === 0;
+            ticks += `<line x1="${x}" y1="${maj ? 82 : 86}" x2="${x}" y2="${maj ? 98 : 94}" stroke="${i === 0 ? "var(--svg-axis)" : "var(--svg-grid)"}" stroke-width="${i === 0 ? 2.6 : 1.2}"/>`;
+            if (maj) ticks += `<text x="${x}" y="114" text-anchor="middle" font-size="11" font-weight="${i === 0 ? 700 : 500}" fill="var(--text-muted)" class="tabular">${i}</text>`;
+          }
+          const x0 = toX(0), xv = toX(val), mid = (x0 + xv) / 2;
+          const color = val < 0 ? "var(--accent-crimson)" : "var(--accent-teal)";
+          stage.innerHTML = `<svg viewBox="0 0 680 135" role="img" aria-label="Distance from Zero Ruler">
+            <rect width="680" height="135" fill="var(--svg-bg)"/>
+            <line x1="28" y1="90" x2="652" y2="90" stroke="var(--svg-axis)" stroke-width="2"/>
+            ${ticks}
+            <line x1="${x0}" y1="54" x2="${xv}" y2="54" stroke="var(--accent-indigo)" stroke-width="3"/>
+            <line x1="${x0}" y1="48" x2="${x0}" y2="62" stroke="var(--accent-indigo)" stroke-width="2"/>
+            <line x1="${xv}" y1="48" x2="${xv}" y2="62" stroke="var(--accent-indigo)" stroke-width="2"/>
+            <text x="${mid}" y="40" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-indigo)" class="tabular">Distance = ${dist} steps</text>
+            <circle cx="${xv}" cy="90" r="8" fill="${color}"/>
+          </svg>`;
+        },
+        buildControls: (ctrl) => {
+          ctrl.append(
+            el("button", { class: "move-chip", type: "button", onclick: () => { val = Math.max(-12, val - 1); render(); } }, "Move Left (−1)"),
+            el("button", {
+              class: "btn btn-primary btn-sm",
+              type: "button",
+              "data-next-action": !flippedOnce ? "true" : null,
+              onclick: () => { val = -val; flippedOnce = true; render(); }
+            }, "Flip to Opposite Sign"),
+            el("button", { class: "move-chip", type: "button", onclick: () => { val = Math.min(12, val + 1); render(); } }, "Move Right (+1)")
+          );
+        },
+        buildExplore: (drawer) => {
+          [-10, -4, 0, 5, 9].forEach((n) => {
+            drawer.append(el("button", { class: "factor-chip", type: "button", onclick: () => { val = n; render(); } }, `Set ${n}`));
+          });
+        }
       });
-      pBar.append(
-        el("button", {
-          class: "btn btn-sm btn-ghost",
-          type: "button",
-          html: `${pinIconSvg()}<span>Pin</span>`,
-          onclick: () => options.onPin && options.onPin({ skill: "U1.S2", seed: 1102, mode: "practice", context: `Vector Line: ${a} ${op} ${b}` })
-        })
-      );
-      header.append(pBar);
-      shell.append(header);
-
-      // Controls
-      const ctrl = el("div", { class: "no-print", style: "display:flex; gap:0.85rem; flex-wrap:wrap; align-items:center; margin-bottom:0.8rem;" });
-      const mkSlider = (label, val, onChange) => {
-        const wrap = el("label", { style: "display:flex; align-items:center; gap:0.4rem; font-size:0.9rem; font-weight:600;" });
-        wrap.append(document.createTextNode(`${label} = `));
-        const num = el("span", { class: "tabular", style: "min-width:26px;" }, String(val));
-        const sl = el("input", { type: "range", min: "-12", max: "12", value: String(val), "aria-label": label });
-        sl.addEventListener("input", () => { activePreset = -1; onChange(Number(sl.value)); });
-        wrap.append(num, sl);
-        return wrap;
-      };
-      ctrl.append(
-        mkSlider("a", a, (v) => { a = v; render(); }),
-        el("button", {
-          class: "btn btn-sm btn-indigo",
-          type: "button",
-          onclick: () => { activePreset = -1; op = op === "+" ? "-" : "+"; render(); }
-        }, `Op: ${op === "+" ? "+ (Add)" : "− (Subtract / Flip 180°)"}`),
-        mkSlider("b", b, (v) => { b = v; render(); }),
-        el("button", {
-          class: "preset-pill" + (showRewrite ? " active" : ""),
-          type: "button",
-          onclick: () => { showRewrite = !showRewrite; render(); }
-        }, "Step Rewrite"),
-        el("button", {
-          class: "preset-pill" + (showAbsDist ? " active" : ""),
-          type: "button",
-          onclick: () => { showAbsDist = !showAbsDist; render(); }
-        }, "|a − b| Distance")
-      );
-      shell.append(ctrl);
-
-      // Inline SVG [-20, 20] using strictly CSS custom properties
-      let ticks = "";
-      for (let v = -20; v <= 20; v++) {
-        const x = toX(v);
-        const major = v % 5 === 0;
-        ticks += `<line x1="${x}" y1="${major ? 152 : 156}" x2="${x}" y2="${major ? 168 : 164}" stroke="${v === 0 ? "var(--svg-axis)" : "var(--svg-grid)"}" stroke-width="${v === 0 ? 2.5 : major ? 1.5 : 1}"/>`;
-        if (major) {
-          ticks += `<text x="${x}" y="185" text-anchor="middle" font-size="11" font-weight="${v === 0 ? "700" : "500"}" fill="var(--text-muted)" class="tabular">${v}</text>`;
-        }
-      }
-
-      const drawArrow = (x1, x2, y, colorVar, label) => {
-        if (Math.abs(x2 - x1) < 1) {
-          return `<circle cx="${x1}" cy="${y}" r="4" fill="${colorVar}"/><text x="${x1}" y="${y - 10}" text-anchor="middle" font-size="12" font-weight="700" fill="${colorVar}">${label}</text>`;
-        }
-        const dir = x2 > x1 ? 1 : -1;
-        const head = `${x2},${y} ${x2 - dir * 9},${y - 5} ${x2 - dir * 9},${y + 5}`;
-        return `<g class="vec-flip">
-          <line x1="${x1}" y1="${y}" x2="${x2 - dir * 7}" y2="${y}" stroke="${colorVar}" stroke-width="3.5" stroke-linecap="round"/>
-          <polygon points="${head}" fill="${colorVar}"/>
-          <text x="${(x1 + x2) / 2}" y="${y - 10}" text-anchor="middle" font-size="12" font-weight="700" fill="${colorVar}" class="tabular">${label}</text>
-        </g>`;
-      };
-
-      const v1Color = a >= 0 ? "var(--accent-teal)" : "var(--accent-crimson)";
-      const v2Color = effB >= 0 ? "var(--accent-teal)" : "var(--accent-crimson)";
-      const v1Svg = drawArrow(toX(0), toX(a), 118, v1Color, `a = ${a}`);
-      const v2Svg = drawArrow(toX(a), toX(sum), 76, v2Color, op === "-" ? `−(${b}) = ${effB >= 0 ? "+" + effB : effB}` : `${b >= 0 ? "+" + b : b}`);
-
-      let distSvg = "";
-      if (showAbsDist) {
-        const xa = toX(a);
-        const xb = toX(b);
-        distSvg = `<line x1="${xa}" y1="205" x2="${xb}" y2="205" stroke="var(--accent-indigo)" stroke-width="2.5" stroke-dasharray="4 3"/>
-          <text x="${(xa + xb) / 2}" y="222" text-anchor="middle" font-size="12" font-weight="700" fill="var(--accent-indigo)">|${a} − (${b})| = ${Math.abs(a - b)}</text>`;
-      }
-
-      const stage = el("div", { class: "widget-stage" });
-      stage.innerHTML = `<svg viewBox="0 0 720 235" role="img" aria-label="Directed Vector Number Line">
-        <line x1="20" y1="160" x2="700" y2="160" stroke="var(--svg-axis)" stroke-width="2"/>
-        ${ticks}
-        ${v1Svg}
-        ${v2Svg}
-        <circle cx="${toX(sum)}" cy="160" r="6" fill="var(--accent-indigo)"/>
-        <text x="${toX(sum)}" y="148" text-anchor="middle" font-size="12" font-weight="700" fill="var(--accent-indigo)" class="tabular">${sum}</text>
-        ${distSvg}
-      </svg>`;
-
-      const bDisp = b < 0 ? `(${b})` : String(b);
-      const effDisp = effB < 0 ? `(${effB})` : String(effB);
-      const exprTex = showRewrite && op === "-"
-        ? `${a} - ${bDisp} \\equiv ${a} + ${effDisp} = ${sum}`
-        : `${a} ${op} ${bDisp} = ${sum}`;
-
-      const strip = el("div", { class: "widget-prompt-strip", "aria-live": "polite" });
-      strip.innerHTML = `<span class="u1-readout"></span>`;
-      renderMath(strip.querySelector(".u1-readout"), exprTex, false);
-
-      shell.append(stage, strip);
     }
-
     render();
     container.append(shell);
     return {
-      loadPreset: (idx) => {
-        const p = presets[idx] || presets[0];
-        activePreset = idx;
-        a = p.a; b = p.b; op = p.op;
-        render();
-      },
-      reset: () => { activePreset = 0; a = -6; b = 4; op = "-"; render(); },
+      loadMission: () => { val = -6; flippedOnce = false; render(); },
+      toggleExplore: (open) => { exploreOpen = open !== undefined ? Boolean(open) : !exploreOpen; render(); },
+      reset: () => { val = -6; flippedOnce = false; render(); },
       undo: () => {},
       destroy: () => { container.innerHTML = ""; }
     };
   }
 
-  // =========================================================================
-  // 5. UNIT 2 SVG LAB: Fraction-Bar LCD Aligner & Pre-Cancellation Sandbox
-  // =========================================================================
+  // U1.M2 — Number Line Mover (U1.S2)
+  function createU1M2(container, options = {}) {
+    const missions = [
+      { a: 3, op: "-", b: -4 },
+      { a: -6, op: "-", b: 4 },
+      { a: -8, op: "+", b: 3 }
+    ];
+    let mIdx = options.initialMission || 0;
+    let a = missions[mIdx].a, op = missions[mIdx].op, b = missions[mIdx].b;
+    let moved = false;
+    let exploreOpen = false;
+    const shell = el("section");
 
-  function createUnit2Widget(container, options = {}) {
-    let tab = "lcd"; // "lcd" | "cancel"
-    let activePreset = 0;
-    let n1 = 2, d1 = 3, n2 = 1, d2 = 4, partK = 6;
-    let cOp = "*"; // "*" | "+"
-    let cNums = [-14, 25];
-    let cDens = [15, 21];
-    let selNum = null;
-    let cancelMsg = "Click one numerator chip and one denominator chip to pre-cancel their GCF.";
-
-    const shell = el("section", { class: "widget-shell" });
-
-    function loadPreset(idx) {
-      activePreset = idx;
-      if (idx === 0) {
-        tab = "lcd"; n1 = 2; d1 = 3; n2 = 1; d2 = 4; partK = 6;
-      } else if (idx === 1) {
-        tab = "cancel"; cOp = "*"; cNums = [-14, 25]; cDens = [15, 21]; selNum = null;
-        cancelMsg = "Click a numerator (e.g. -14) then a denominator (e.g. 21) to divide out their shared GCF.";
-      } else {
-        tab = "cancel"; cOp = "+"; cNums = [2, 3]; cDens = [3, 5]; selNum = null;
-        cancelMsg = "Trap Check: Try clicking 3 (numerator) and 3 (denominator) across addition (+).";
-      }
+    function toX(v) { return 30 + ((v + 20) / 40) * 620; }
+    function loadM(i) {
+      mIdx = i % missions.length;
+      a = missions[mIdx].a; op = missions[mIdx].op; b = missions[mIdx].b;
+      moved = false;
       render();
     }
 
     function render() {
-      shell.innerHTML = "";
-      const header = el("div", { class: "widget-header" });
-      header.innerHTML = `<div><span class="badge badge-indigo">U2</span> <strong>Fraction-Bar LCD Aligner & Pre-Cancellation</strong></div>`;
-      const pBar = el("div", { class: "preset-bar no-print" });
-      [
-        { label: "Preset 1: 2/3 + 1/4", i: 0 },
-        { label: "Preset 2: -14/15 · 25/21", i: 1 },
-        { label: "Preset 3: 2/3 + 3/5 Trap", i: 2 }
-      ].forEach((p) => {
-        pBar.append(el("button", { class: "preset-pill" + (activePreset === p.i ? " active" : ""), type: "button", onclick: () => loadPreset(p.i) }, p.label));
-      });
-      pBar.append(el("button", {
-        class: "btn btn-sm btn-ghost",
-        type: "button",
-        html: `${pinIconSvg()}<span>Pin</span>`,
-        onclick: () => options.onPin && options.onPin({ skill: tab === "lcd" ? "U2.S2" : "U2.S3", seed: 2201, mode: "practice", context: "Unit 2 SVG Lab" })
-      }));
-      header.append(pBar);
-      shell.append(header);
+      const effB = op === "-" ? -b : b;
+      const sum = a + effB;
+      const bDisp = b < 0 ? `(${b})` : String(b);
+      const effDisp = effB < 0 ? `(${effB})` : String(effB);
+      const tex = moved
+        ? (op === "-" ? `${a} - ${bDisp} = ${a} + ${effDisp} = ${sum}` : `${a} + ${bDisp} = ${sum}`)
+        : `${a} ${op} ${bDisp}`;
 
-      if (tab === "lcd") {
-        const isAligned = partK % d1 === 0 && partK % d2 === 0;
-        const trueLcd = global.Engine.MathTypes.Fraction.lcm(d1, d2);
-        const ctrl = el("div", { class: "no-print", style: "display:flex; gap:0.85rem; flex-wrap:wrap; align-items:center; margin-bottom:0.75rem;" });
-        const sl = el("input", { type: "range", min: "2", max: "24", value: String(partK), "aria-label": "Partition grid k" });
-        sl.addEventListener("input", () => { partK = Number(sl.value); render(); });
-        ctrl.append(el("label", { style: "display:flex; align-items:center; gap:0.45rem; font-weight:600;" }, `Partition Grid k = ${partK}`), sl);
-        ctrl.append(el("span", { class: "badge " + (isAligned ? "badge-teal" : "badge-amber") }, isAligned ? (partK === trueLcd ? `LCD Found! (${partK})` : `Common Multiple (${partK})`) : "Not aligned yet"));
-        shell.append(ctrl);
-
-        const barX = 40, barW = 620, barH = 44;
-        const drawBar = (y, num, den, fillVar) => {
-          let s = `<rect x="${barX}" y="${y}" width="${barW}" height="${barH}" rx="4" fill="var(--bg-card)" stroke="var(--svg-axis)" stroke-width="1.8"/>`;
-          s += `<rect x="${barX}" y="${y}" width="${(barW * num) / den}" height="${barH}" fill="${fillVar}" opacity="0.85"/>`;
-          for (let i = 1; i < den; i++) {
-            const lx = barX + (barW * i) / den;
-            s += `<line x1="${lx}" y1="${y}" x2="${lx}" y2="${y + barH}" stroke="var(--svg-axis)" stroke-width="2"/>`;
+      renderMicroLabFrame(shell, {
+        id: "U1.M2",
+        skill: "U1.S2",
+        seed: 1200 + mIdx,
+        title: "Number Line Mover",
+        goal: "Watch which way the arrow moves when you add or subtract negative numbers.",
+        missionCount: missions.length,
+        missionIndex: mIdx,
+        stepIndex: moved ? 1 : 0,
+        totalSteps: 2,
+        missionComplete: moved,
+        stepText: moved
+          ? "Read the rewrite below to see why the arrow landed there, or try the Next Example."
+          : `First arrow lands at $${a}$. Click ${op === "-" ? "Flip & Slide" : "Watch It Move"} to apply $${op} ${bDisp}$.`,
+        takeawayLatex: tex,
+        takeawayText: moved
+          ? (op === "-"
+            ? `Flipping $${b}$ turned subtraction into moving $${Math.abs(effB)}$ steps ${effB >= 0 ? "right" : "left"}: $${a} - ${bDisp} = ${sum}$.`
+            : `Starting at $${a}$ and moving $${Math.abs(b)}$ steps ${b >= 0 ? "right" : "left"} lands at $${sum}$.`)
+          : `Ready to start at $${a}$. Click the glowing button to watch the second arrow.`,
+        takeawayTone: moved ? "teal" : "",
+        onPin: options.onPin,
+        onReset: () => { moved = false; render(); },
+        onNextMission: () => loadM(mIdx + 1),
+        exploreOpen,
+        exploreLabel: "Try Your Own Numbers",
+        onToggleExplore: () => { exploreOpen = !exploreOpen; render(); },
+        buildStage: (stage) => {
+          let ticks = "";
+          for (let v = -20; v <= 20; v += 2) {
+            const x = toX(v), maj = v % 5 === 0 || v === 0;
+            ticks += `<line x1="${x}" y1="${maj ? 124 : 128}" x2="${x}" y2="${maj ? 140 : 136}" stroke="${v === 0 ? "var(--svg-axis)" : "var(--svg-grid)"}" stroke-width="${v === 0 ? 2.5 : 1.1}"/>`;
+            if (v % 4 === 0) ticks += `<text x="${x}" y="156" text-anchor="middle" font-size="11" fill="var(--text-muted)" class="tabular">${v}</text>`;
           }
-          return s;
-        };
-        let gridLines = "";
-        for (let i = 1; i < partK; i++) {
-          const lx = barX + (barW * i) / partK;
-          gridLines += `<line x1="${lx}" y1="22" x2="${lx}" y2="152" stroke="${isAligned ? "var(--accent-teal)" : "var(--svg-grid)"}" stroke-width="${isAligned ? 1.8 : 1}" stroke-dasharray="${isAligned ? "none" : "4 3"}"/>`;
-        }
-        const stage = el("div", { class: "widget-stage" });
-        stage.innerHTML = `<svg viewBox="0 0 700 175" role="img" aria-label="Dynamic Fraction-Bar LCD Aligner">
-          ${drawBar(30, n1, d1, "var(--tint-teal)")}
-          ${drawBar(98, n2, d2, "var(--tint-indigo)")}
-          ${gridLines}
-          <text x="18" y="57" font-size="13" font-weight="700" fill="var(--text-primary)">${n1}/${d1}</text>
-          <text x="18" y="125" font-size="13" font-weight="700" fill="var(--text-primary)">${n2}/${d2}</text>
-        </svg>`;
-        const strip = el("div", { class: "widget-prompt-strip", "aria-live": "polite" });
-        if (isAligned) {
-          const s1 = n1 * (partK / d1), s2 = n2 * (partK / d2);
-          strip.innerHTML = `<span class="u2-eq"></span>`;
-          renderMath(strip.querySelector(".u2-eq"), `\\frac{${n1}}{${d1}} + \\frac{${n2}}{${d2}} = \\frac{${s1}}{${partK}} + \\frac{${s2}}{${partK}} = \\frac{${s1 + s2}}{${partK}}`, false);
-        } else {
-          strip.textContent = `Drag the partition slider until the grid lines align cleanly with both 1/${d1} and 1/${d2} (try k = ${trueLcd}).`;
-        }
-        shell.append(stage, strip);
-      } else {
-        const stage = el("div", { class: "widget-stage" });
-        const row = el("div", { style: "display:flex; align-items:center; justify-content:center; gap:1.25rem; padding:1rem; flex-wrap:wrap;" });
-        [0, 1].forEach((idx) => {
-          const fracCol = el("div", { style: "display:flex; flex-direction:column; align-items:center; gap:0.35rem;" });
-          const nBtn = el("button", {
-            class: "btn btn-sm " + (selNum === idx ? "btn-indigo" : ""),
+          const drawArrow = (x1, x2, y, col, lbl) => {
+            if (Math.abs(x2 - x1) < 1) return "";
+            const dir = x2 > x1 ? 1 : -1;
+            return `<g class="vec-flip"><line x1="${x1}" y1="${y}" x2="${x2 - dir * 7}" y2="${y}" stroke="${col}" stroke-width="3.5" stroke-linecap="round"/>
+              <polygon points="${x2},${y} ${x2 - dir * 9},${y - 5} ${x2 - dir * 9},${y + 5}" fill="${col}"/>
+              <text x="${(x1 + x2) / 2}" y="${y - 9}" text-anchor="middle" font-size="12" font-weight="700" fill="${col}" class="tabular">${lbl}</text></g>`;
+          };
+          const a1 = drawArrow(toX(0), toX(a), 94, a >= 0 ? "var(--accent-teal)" : "var(--accent-crimson)", `Start: ${a}`);
+          const a2 = moved ? drawArrow(toX(a), toX(sum), 54, effB >= 0 ? "var(--accent-teal)" : "var(--accent-crimson)", op === "-" ? `Flipped: ${effB >= 0 ? "+" + effB : effB}` : `${b >= 0 ? "+" + b : b}`) : "";
+          stage.innerHTML = `<svg viewBox="0 0 680 175" role="img" aria-label="Number Line Mover">
+            <rect width="680" height="175" fill="var(--svg-bg)"/>
+            <line x1="22" y1="132" x2="658" y2="132" stroke="var(--svg-axis)" stroke-width="2"/>
+            ${ticks}${a1}${a2}
+            <circle cx="${toX(moved ? sum : a)}" cy="132" r="6" fill="var(--accent-indigo)"/>
+          </svg>`;
+        },
+        buildControls: (ctrl) => {
+          ctrl.append(el("button", {
+            class: "btn btn-primary btn-sm",
             type: "button",
-            style: "min-width:64px; font-weight:700;",
-            onclick: () => { selNum = idx; render(); }
-          }, String(cNums[idx]));
-          const bar = el("div", { style: "width:64px; height:2px; background:var(--svg-axis);" });
-          const dBtn = el("button", {
-            class: "btn btn-sm",
-            type: "button",
-            style: "min-width:64px; font-weight:700;",
-            onclick: () => {
-              if (selNum === null) {
-                cancelMsg = "First click a numerator chip (top), then a denominator chip (bottom).";
-                render();
-                return;
-              }
-              if (cOp === "+") {
-                cancelMsg = "Illegal! You can NEVER cross-cancel across addition (+). Counterexample: 2/3 + 3/5 = 19/15 ≠ 2/5.";
-                selNum = null;
-                render();
-                return;
-              }
-              const g = global.Engine.MathTypes.Fraction.gcd(cNums[selNum], cDens[idx]);
-              if (g > 1) {
-                cNums[selNum] /= g;
-                cDens[idx] /= g;
-                cancelMsg = `Pre-canceled ÷${g}! Remaining product: (${cNums[0]}·${cNums[1]}) / (${cDens[0]}·${cDens[1]}) = ${(cNums[0] * cNums[1])}/${cDens[0] * cDens[1]}.`;
-              } else {
-                cancelMsg = `No common factor > 1 between ${cNums[selNum]} and ${cDens[idx]}.`;
-              }
-              selNum = null;
-              render();
-            }
-          }, String(cDens[idx]));
-          fracCol.append(nBtn, bar, dBtn);
-          row.append(fracCol);
-          if (idx === 0) row.append(el("span", { style: "font-size:1.5rem; font-weight:700;" }, cOp === "*" ? "·" : "+"));
-        });
-        stage.append(row);
-        const strip = el("div", { class: "widget-prompt-strip", "aria-live": "polite" }, cancelMsg);
-        shell.append(stage, strip);
-      }
+            "data-next-action": !moved ? "true" : null,
+            onclick: () => { moved = !moved; render(); }
+          }, moved ? "Replay Move" : (op === "-" ? "Flip & Slide" : "Watch It Move")));
+        },
+        buildExplore: (drawer) => {
+          const mkBtn = (lbl, fn) => el("button", { class: "factor-chip", type: "button", onclick: () => { fn(); moved = false; render(); } }, lbl);
+          drawer.append(
+            el("span", { class: "muted", style: "font-size:0.84rem;" }, `Start=${a}:`),
+            mkBtn("−1", () => { a = Math.max(-10, a - 1); }),
+            mkBtn("+1", () => { a = Math.min(10, a + 1); }),
+            mkBtn(`Switch to ${op === "-" ? "+" : "−"}`, () => { op = op === "-" ? "+" : "-"; }),
+            el("span", { class: "muted", style: "font-size:0.84rem;" }, `Second=${b}:`),
+            mkBtn("−1", () => { b = Math.max(-10, b - 1); }),
+            mkBtn("+1", () => { b = Math.min(10, b + 1); })
+          );
+        }
+      });
     }
-
     render();
     container.append(shell);
-    return { loadPreset, reset: () => loadPreset(activePreset), undo: () => {}, destroy: () => { container.innerHTML = ""; } };
+    return {
+      loadMission: loadM,
+      toggleExplore: (open) => { exploreOpen = open !== undefined ? Boolean(open) : !exploreOpen; render(); },
+      reset: () => { moved = false; render(); },
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
   }
 
-  // =========================================================================
-  // 6. UNIT 3 SVG LAB: Sign-Locked Term Sorter & Area-Model Distributor
-  // =========================================================================
+  // U2.M1 — Matching Fraction Slices (U2.S2)
+  function createU2M1(container, options = {}) {
+    const missions = [
+      { n1: 2, d1: 3, n2: 1, d2: 4, op: "+" },
+      { n1: 5, d1: 6, n2: 1, d2: 4, op: "-" },
+      { n1: 3, d1: 8, n2: 1, d2: 6, op: "+" }
+    ];
+    let mIdx = options.initialMission || 0;
+    let cur = { ...missions[mIdx] };
+    let mult = 1;
+    let exploreOpen = false;
+    const shell = el("section");
 
-  function createUnit3Widget(container, options = {}) {
-    let tab = "sorter"; // "sorter" | "area"
-    let activePreset = 0;
-    let tiles = [];
-    let selectedIdx = null;
-    let sortMsg = "Click two like-term tiles to merge them (signs stay locked to each term!).";
-    let outerMult = -3, innerA = "2x", innerB = -4, precConst = 0, revealedA = false, revealedB = false;
-
-    const shell = el("section", { class: "widget-shell" });
-
-    function loadPreset(idx) {
-      activePreset = idx;
-      if (idx === 0) {
-        tab = "sorter";
-        tiles = [
-          { coeff: 3, key: "x^2", label: "+3x²" },
-          { coeff: -5, key: "x", label: "-5x" },
-          { coeff: 2, key: "x^2", label: "+2x²" },
-          { coeff: 1, key: "x", label: "+x" },
-          { coeff: -7, key: "", label: "-7" }
-        ];
-        selectedIdx = null;
-        sortMsg = "Click two like-term tiles (e.g. +3x² and +2x²) to merge them. Try unlike terms to see the numeric counterexample!";
-      } else if (idx === 1) {
-        tab = "area"; outerMult = -3; innerA = "2x"; innerB = -4; precConst = 0; revealedA = false; revealedB = false;
-      } else {
-        tab = "area"; outerMult = -2; innerA = "3x"; innerB = -4; precConst = 5; revealedA = false; revealedB = false;
-      }
+    function loadM(i) {
+      mIdx = i % missions.length;
+      cur = { ...missions[mIdx] };
+      mult = 1;
       render();
     }
 
-    function fmtTileLabel(c, key) {
-      const sign = c >= 0 ? "+" : "-";
-      const absC = Math.abs(c);
-      const kDisp = key === "x^2" ? "x²" : key;
-      if (!key) return `${sign}${absC}`;
-      return `${sign}${absC === 1 ? "" : absC}${kDisp}`;
-    }
-
     function render() {
-      shell.innerHTML = "";
-      const header = el("div", { class: "widget-header" });
-      header.innerHTML = `<div><span class="badge badge-indigo">U3</span> <strong>Sign-Locked Term Sorter & Area-Model Distributor</strong></div>`;
-      const pBar = el("div", { class: "preset-bar no-print" });
-      [
-        { label: "Preset 1: Term Sorter", i: 0 },
-        { label: "Preset 2: -3(2x - 4)", i: 1 },
-        { label: "Preset 3: 5 - 2(3x - 4)", i: 2 }
-      ].forEach((p) => {
-        pBar.append(el("button", { class: "preset-pill" + (activePreset === p.i ? " active" : ""), type: "button", onclick: () => loadPreset(p.i) }, p.label));
-      });
-      pBar.append(el("button", {
-        class: "btn btn-sm btn-ghost",
-        type: "button",
-        html: `${pinIconSvg()}<span>Pin</span>`,
-        onclick: () => options.onPin && options.onPin({ skill: tab === "sorter" ? "U3.S2" : "U3.S3", seed: 3301, mode: "practice", context: "Unit 3 SVG Lab" })
-      }));
-      header.append(pBar);
-      shell.append(header);
+      const maxD = Math.max(cur.d1, cur.d2);
+      const k = maxD * mult;
+      const aligned = k % cur.d1 === 0 && k % cur.d2 === 0;
+      const s1 = aligned ? cur.n1 * (k / cur.d1) : null;
+      const s2 = aligned ? cur.n2 * (k / cur.d2) : null;
+      const sumN = aligned ? (cur.op === "+" ? s1 + s2 : s1 - s2) : null;
 
-      if (tab === "sorter") {
-        const stage = el("div", { class: "widget-stage" });
-        const row = el("div", { style: "display:flex; gap:0.65rem; flex-wrap:wrap; justify-content:center; padding:1rem;" });
-        tiles.forEach((t, idx) => {
-          const isSel = selectedIdx === idx;
-          const colorClass = t.key === "x^2" ? "badge-indigo" : t.key === "x" ? "badge-teal" : "badge-amber";
-          const b = el("button", {
-            class: "btn " + (isSel ? "btn-indigo" : ""),
-            type: "button",
-            style: "font-family:var(--font-mono); font-weight:700; min-width:86px;",
-            onclick: () => {
-              if (selectedIdx === null) {
-                selectedIdx = idx;
-                render();
-                return;
-              }
-              if (selectedIdx === idx) {
-                selectedIdx = null;
-                render();
-                return;
-              }
-              const t1 = tiles[selectedIdx];
-              const t2 = tiles[idx];
-              if (t1.key === t2.key) {
-                const sum = t1.coeff + t2.coeff;
-                const hi = Math.max(selectedIdx, idx), lo = Math.min(selectedIdx, idx);
-                tiles.splice(hi, 1);
-                if (sum === 0) tiles.splice(lo, 1);
-                else tiles[lo] = { coeff: sum, key: t1.key, label: fmtTileLabel(sum, t1.key) };
-                sortMsg = `Merged like terms: (${t1.label}) + (${t2.label}) = ${fmtTileLabel(sum, t1.key)}.`;
-              } else {
-                sortMsg = `Unlike terms (${t1.label} and ${t2.label}) cannot merge! Check at x = 2: 3(2) + 5 = 11, whereas 8(2) = 16.`;
-              }
-              selectedIdx = null;
-              render();
+      renderMicroLabFrame(shell, {
+        id: "U2.M1",
+        skill: "U2.S2",
+        seed: 2100 + mIdx,
+        title: "Matching Fraction Slices",
+        goal: "Cut both fraction bars into the same-sized slices so you can add or subtract them.",
+        missionCount: missions.length,
+        missionIndex: mIdx,
+        stepIndex: aligned ? 2 : mult > 1 ? 1 : 0,
+        totalSteps: 3,
+        missionComplete: aligned,
+        stepText: aligned
+          ? `Match found at $${k}$ equal slices! Read the matching fractions below.`
+          : `The slices don't line up yet (currently $${k}$ slices). Click Split Slices (+) until vertical lines match on BOTH bars.`,
+        takeawayLatex: aligned
+          ? `\\frac{${cur.n1}}{${cur.d1}} ${cur.op} \\frac{${cur.n2}}{${cur.d2}} = \\frac{${s1}}{${k}} ${cur.op} \\frac{${s2}}{${k}} = \\frac{${sumN}}{${k}}`
+          : `\\frac{${cur.n1}}{${cur.d1}} ${cur.op} \\frac{${cur.n2}}{${cur.d2}}`,
+        takeawayText: aligned
+          ? `Both denominators divide evenly into $${k}$, so we can combine the top numbers directly: $${s1} ${cur.op} ${s2} = ${sumN}$.`
+          : `Testing $${k}$ slices: $${cur.d1}$ ${k % cur.d1 === 0 ? "fits" : "does not fit"} evenly yet.`,
+        takeawayTone: aligned ? "teal" : "",
+        onPin: options.onPin,
+        onReset: () => { mult = 1; render(); },
+        onNextMission: () => loadM(mIdx + 1),
+        exploreOpen,
+        exploreLabel: "Try Your Own Fractions",
+        onToggleExplore: () => { exploreOpen = !exploreOpen; render(); },
+        buildStage: (stage) => {
+          const bx = 46, bw = 600, bh = 42;
+          const bar = (y, n, d, fill) => {
+            let s = `<rect x="${bx}" y="${y}" width="${bw}" height="${bh}" rx="4" fill="var(--svg-bg)" stroke="var(--svg-axis)" stroke-width="1.8"/>`;
+            s += `<rect x="${bx}" y="${y}" width="${(bw * n) / d}" height="${bh}" fill="${fill}" opacity="0.85"/>`;
+            for (let i = 1; i < d; i++) {
+              const lx = bx + (bw * i) / d;
+              s += `<line x1="${lx}" y1="${y}" x2="${lx}" y2="${y + bh}" stroke="var(--svg-axis)" stroke-width="2"/>`;
             }
+            return s;
+          };
+          let grid = "";
+          for (let i = 1; i < k; i++) {
+            const lx = bx + (bw * i) / k;
+            grid += `<line x1="${lx}" y1="18" x2="${lx}" y2="146" stroke="${aligned ? "var(--accent-teal)" : "var(--svg-grid)"}" stroke-width="${aligned ? 1.8 : 1}" stroke-dasharray="${aligned ? "none" : "4 3"}"/>`;
+          }
+          stage.innerHTML = `<svg viewBox="0 0 680 165" role="img" aria-label="Matching Fraction Slices">
+            <rect width="680" height="165" fill="var(--svg-bg)"/>
+            ${bar(26, cur.n1, cur.d1, "var(--tint-teal)")}
+            ${bar(94, cur.n2, cur.d2, "var(--tint-indigo)")}
+            ${grid}
+            <text x="16" y="52" font-size="13" font-weight="700" fill="var(--svg-text)">${cur.n1}/${cur.d1}</text>
+            <text x="16" y="120" font-size="13" font-weight="700" fill="var(--svg-text)">${cur.n2}/${cur.d2}</text>
+          </svg>`;
+        },
+        buildControls: (ctrl) => {
+          ctrl.append(
+            el("button", { class: "move-chip", type: "button", disabled: mult <= 1 ? "true" : null, onclick: () => { mult--; render(); } }, "Fewer Slices (−)"),
+            el("button", {
+              class: "btn btn-primary btn-sm",
+              type: "button",
+              disabled: k >= 36 ? "true" : null,
+              "data-next-action": !aligned ? "true" : null,
+              onclick: () => { mult++; render(); }
+            }, `Split Slices (+) → ${maxD * (mult + 1)}`)
+          );
+        },
+        buildExplore: (drawer) => {
+          const pairs = [[1, 2, 1, 3], [2, 5, 1, 4], [1, 3, 1, 6]];
+          pairs.forEach(([a, b, c, d]) => {
+            drawer.append(el("button", { class: "factor-chip", type: "button", onclick: () => { cur = { n1: a, d1: b, n2: c, d2: d, op: "+" }; mult = 1; render(); } }, `${a}/${b} + ${c}/${d}`));
           });
-          b.innerHTML = `<span class="badge ${colorClass}" style="margin-right:0.2rem;">${t.key || "const"}</span> ${t.label}`;
-          row.append(b);
-        });
-        stage.append(row);
-        shell.append(stage, el("div", { class: "widget-prompt-strip", "aria-live": "polite" }, sortMsg));
-      } else {
-        const coeffA = parseInt(innerA, 10);
-        const prodA = outerMult * coeffA;
-        const prodB = outerMult * innerB;
-        const stage = el("div", { class: "widget-stage" });
-        stage.innerHTML = `<svg viewBox="0 0 700 200" role="img" aria-label="Area-Model Distributor">
-          ${precConst ? `<rect x="24" y="56" width="110" height="96" rx="8" fill="var(--tint-amber)" stroke="var(--accent-amber)" stroke-width="2" stroke-dasharray="5 4"/>
-            <text x="79" y="96" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-amber)">Walled Off</text>
-            <text x="79" y="122" text-anchor="middle" font-size="22" font-weight="800" fill="var(--text-primary)">${precConst}</text>` : ""}
-          <text x="${precConst ? 185 : 100}" y="112" text-anchor="middle" font-size="22" font-weight="800" fill="var(--accent-crimson)">${outerMult}</text>
-          <text x="${precConst ? 320 : 250}" y="42" text-anchor="middle" font-size="18" font-weight="700" fill="var(--accent-indigo)">${innerA}</text>
-          <text x="${precConst ? 520 : 470}" y="42" text-anchor="middle" font-size="18" font-weight="700" fill="var(--accent-crimson)">${innerB}</text>
-          <g id="area-a" tabindex="0" role="button" style="cursor:pointer;">
-            <rect x="${precConst ? 225 : 145}" y="56" width="190" height="96" fill="${revealedA ? "var(--tint-indigo)" : "var(--bg-card)"}" stroke="var(--svg-axis)" stroke-width="2"/>
-            <text x="${precConst ? 320 : 240}" y="112" text-anchor="middle" font-size="20" font-weight="700" fill="var(--text-primary)">${revealedA ? `${prodA}x` : "Click to multiply"}</text>
-          </g>
-          <g id="area-b" tabindex="0" role="button" style="cursor:pointer;">
-            <rect x="${precConst ? 415 : 335}" y="56" width="190" height="96" fill="${revealedB ? "var(--tint-teal)" : "var(--bg-card)"}" stroke="var(--svg-axis)" stroke-width="2"/>
-            <text x="${precConst ? 510 : 430}" y="112" text-anchor="middle" font-size="20" font-weight="700" fill="var(--text-primary)">${revealedB ? `${prodB >= 0 ? "+" + prodB : prodB}` : "Click to multiply"}</text>
-          </g>
-        </svg>`;
-        const bindArea = (sel, fn) => {
-          const node = stage.querySelector(sel);
-          node.addEventListener("click", fn);
-          node.addEventListener("keydown", (e) => {
-            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); }
-          });
-        };
-        bindArea("#area-a", () => { revealedA = true; render(); });
-        bindArea("#area-b", () => { revealedB = true; render(); });
-        const strip = el("div", { class: "widget-prompt-strip", "aria-live": "polite" });
-        if (revealedA && revealedB) {
-          const finalC = precConst + prodB;
-          const tex = precConst
-            ? `${precConst} ${outerMult}(${innerA} ${innerB}) = ${precConst} ${prodA}x + ${prodB} = ${prodA}x + ${finalC}`
-            : `${outerMult}(${innerA} ${innerB}) = ${prodA}x + ${prodB}`;
-          strip.innerHTML = `<span class="u3-res"></span>`;
-          renderMath(strip.querySelector(".u3-res"), tex, false);
-        } else {
-          strip.textContent = precConst
-            ? `Notice ${precConst} is walled off outside the multiplication box—click both rectangles to distribute ${outerMult} first.`
-            : `Click both sub-rectangles to distribute ${outerMult} across (${innerA} ${innerB}).`;
         }
-        shell.append(stage, strip);
-      }
+      });
     }
-
-    loadPreset(0);
+    render();
     container.append(shell);
-    return { loadPreset, reset: () => loadPreset(activePreset), undo: () => {}, destroy: () => { container.innerHTML = ""; } };
+    return {
+      loadMission: loadM,
+      toggleExplore: (open) => { exploreOpen = open !== undefined ? Boolean(open) : !exploreOpen; render(); },
+      reset: () => { mult = 1; render(); },
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
   }
 
-  // =========================================================================
-  // 7. UNIT 4 SVG LAB: Balance Hanger & Honest Equation Stepper
-  // =========================================================================
-
-  function createUnit4Widget(container, options = {}) {
-    let activePreset = 0;
+  // U2.M2 — Shrink Before Multiplying (U2.S3)
+  function createU2M2(container, options = {}) {
+    const missions = [
+      { op: "*", nums: [4, 3], dens: [9, 8] },
+      { op: "*", nums: [-14, 25], dens: [15, 21] },
+      { op: "+", nums: [2, 3], dens: [3, 5] }
+    ];
+    let mIdx = options.initialMission || 0;
+    let op = missions[mIdx].op;
+    let nums = missions[mIdx].nums.slice();
+    let dens = missions[mIdx].dens.slice();
+    let selTop = null;
+    let doneMul = false;
     let history = [];
-    let current = null;
     let msg = "";
+    let tone = "";
+    let showHintBtn = false;
+    let idleTimer = null;
+    const shell = el("section");
 
-    const shell = el("section", { class: "widget-shell" });
-
-    function loadPreset(idx) {
-      activePreset = idx;
-      history = [];
-      if (idx === 0) {
-        const F = global.Engine.MathTypes.Fraction;
-        current = { mode: "linear", lx: F.from(5), lc: F.from(-3), rx: F.from(2), rc: F.from(9) };
-        msg = "Choose an operation applied to BOTH sides (try Subtract 2x, then Add 3).";
-      } else if (idx === 1) {
-        current = { mode: "frac", tex: "\\frac{2}{3}x - 4 = \\frac{1}{2}x + 1", cleared: false };
-        msg = "Click 'Multiply All Terms by LCD = 6' and watch how the standalone constants (-4 and +1) scale too!";
-      } else {
-        current = { mode: "literal", step: 0 };
-        msg = "Solve Ax + By = C for y step-by-step alongside its numeric twin 2x + 3y = 12.";
+    function resetIdle() {
+      clearTimeout(idleTimer);
+      showHintBtn = false;
+      if (op === "*" && !doneMul && hasShrinkablePair()) {
+        idleTimer = setTimeout(() => { showHintBtn = true; render(); }, 6000);
       }
+    }
+    function hasShrinkablePair() {
+      const gcd = global.Engine.MathTypes.Fraction.gcd;
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) if (gcd(nums[i], dens[j]) > 1) return true;
+      return false;
+    }
+    function loadM(i) {
+      mIdx = i % missions.length;
+      op = missions[mIdx].op;
+      nums = missions[mIdx].nums.slice();
+      dens = missions[mIdx].dens.slice();
+      selTop = null; doneMul = false; history = []; msg = ""; tone = "";
+      resetIdle();
       render();
     }
-
-    function fmtSide(x, c) {
-      const e = new global.Engine.MathTypes.LinearExpr(x.isZero() ? new Map() : new Map([["x", x]]), c);
-      return e.toLatex();
+    function undo() {
+      if (!history.length) return;
+      const prev = history.pop();
+      nums = prev.nums; dens = prev.dens; doneMul = false; selTop = null;
+      msg = "Undid last shrink."; tone = "";
+      resetIdle(); render();
     }
 
     function render() {
-      shell.innerHTML = "";
-      const header = el("div", { class: "widget-header" });
-      header.innerHTML = `<div><span class="badge badge-indigo">U4</span> <strong>Balance Hanger & Honest Equation Stepper</strong></div>`;
-      const pBar = el("div", { class: "preset-bar no-print" });
-      [
-        { label: "Preset 1: 5x - 3 = 2x + 9", i: 0 },
-        { label: "Preset 2: Clear Fractions", i: 1 },
-        { label: "Preset 3: Ax + By = C", i: 2 }
-      ].forEach((p) => {
-        pBar.append(el("button", { class: "preset-pill" + (activePreset === p.i ? " active" : ""), type: "button", onclick: () => loadPreset(p.i) }, p.label));
-      });
-      pBar.append(el("button", {
-        class: "btn btn-sm btn-ghost",
-        type: "button",
-        html: `${pinIconSvg()}<span>Pin</span>`,
-        onclick: () => options.onPin && options.onPin({ skill: activePreset === 1 ? "U4.S4" : activePreset === 2 ? "U4.S5" : "U4.S3", seed: 4401, mode: "practice", context: "Unit 4 SVG Lab" })
-      }));
-      header.append(pBar);
-      shell.append(header);
+      const shrinkable = op === "*" && hasShrinkablePair();
+      const prodN = nums[0] * nums[1], prodD = dens[0] * dens[1];
+      const tex = op === "+"
+        ? `\\frac{${nums[0]}}{${dens[0]}} + \\frac{${nums[1]}}{${dens[1]}} = \\frac{19}{15}`
+        : doneMul
+        ? `\\frac{${nums[0]}}{${dens[0]}} \\cdot \\frac{${nums[1]}}{${dens[1]}} = \\frac{${prodN}}{${prodD}}`
+        : `\\frac{${nums[0]}}{${dens[0]}} \\cdot \\frac{${nums[1]}}{${dens[1]}}`;
 
-      const stage = el("div", { class: "widget-stage" });
-
-      if (current.mode === "linear") {
-        // Honest Balance SVG + Operation Buttons
-        const fmtSidePlain = (x, c) => {
-          const e = new global.Engine.MathTypes.LinearExpr(x.isZero() ? new Map() : new Map([["x", x]]), c);
-          return e.toCanonical();
-        };
-        const eqTex = `${fmtSide(current.lx, current.lc)} = ${fmtSide(current.rx, current.rc)}`;
-        stage.innerHTML = `<svg viewBox="0 0 700 130" role="img" aria-label="Balanced Equation Hanger">
-          <line x1="120" y1="68" x2="580" y2="68" stroke="var(--svg-axis)" stroke-width="3"/>
-          <polygon points="350,68 334,108 366,108" fill="var(--accent-indigo)"/>
-          <rect x="130" y="24" width="190" height="36" rx="8" fill="var(--tint-teal)" stroke="var(--accent-teal)" stroke-width="1.8"/>
-          <rect x="380" y="24" width="190" height="36" rx="8" fill="var(--tint-indigo)" stroke="var(--accent-indigo)" stroke-width="1.8"/>
-          <text x="225" y="47" text-anchor="middle" font-size="14" font-weight="700" fill="var(--text-primary)">Left: ${fmtSidePlain(current.lx, current.lc)}</text>
-          <text x="475" y="47" text-anchor="middle" font-size="14" font-weight="700" fill="var(--text-primary)">Right: ${fmtSidePlain(current.rx, current.rc)}</text>
-        </svg>
-        <div class="u4-eq math-display" style="text-align:center; margin-top:0.5rem;"></div>`;
-        renderMath(stage.querySelector(".u4-eq"), eqTex, true);
-
-        const F = global.Engine.MathTypes.Fraction;
-        const ops = el("div", { class: "no-print", style: "display:flex; gap:0.45rem; flex-wrap:wrap; margin-top:0.75rem;" });
-        const applyOp = (label, fn) => {
-          history.push({ ...current });
-          fn();
-          msg = `Applied "${label}" to BOTH sides.`;
-          render();
-        };
-        ops.append(
-          el("button", { class: "btn btn-sm", type: "button", onclick: () => applyOp("Subtract 2x", () => { current.lx = current.lx.sub(F.from(2)); current.rx = current.rx.sub(F.from(2)); }) }, "Subtract 2x"),
-          el("button", { class: "btn btn-sm", type: "button", onclick: () => applyOp("Add 3", () => { current.lc = current.lc.add(F.from(3)); current.rc = current.rc.add(F.from(3)); }) }, "Add 3"),
-          el("button", { class: "btn btn-sm", type: "button", onclick: () => applyOp("Add 5 (Legal, just messier!)", () => { current.lc = current.lc.add(F.from(5)); current.rc = current.rc.add(F.from(5)); }) }, "Add 5"),
-          el("button", { class: "btn btn-sm btn-primary", type: "button", onclick: () => applyOp("Divide by 3", () => { const three = F.from(3); current.lx = current.lx.div(three); current.lc = current.lc.div(three); current.rx = current.rx.div(three); current.rc = current.rc.div(three); }) }, "Divide Both Sides by 3"),
-          el("button", { class: "btn btn-sm", type: "button", disabled: history.length === 0 ? "true" : null, onclick: () => { current = history.pop(); msg = "Undid last step."; render(); } }, "Undo")
-        );
-        shell.append(stage, ops, el("div", { class: "widget-prompt-strip", "aria-live": "polite" }, msg));
-      } else if (current.mode === "frac") {
-        stage.innerHTML = `<div class="u4-frac math-display" style="text-align:center; padding:1rem;"></div>`;
-        renderMath(stage.querySelector(".u4-frac"), current.cleared ? "4x - \\mathbf{24} = 3x + \\mathbf{6} \\implies x = 30" : "\\frac{2}{3}x - \\mathbf{4} = \\frac{1}{2}x + \\mathbf{1}", true);
-        const btn = el("button", {
-          class: "btn btn-sm btn-primary no-print",
-          type: "button",
-          style: "margin-top:0.65rem;",
-          onclick: () => {
-            current.cleared = !current.cleared;
-            msg = current.cleared
-              ? "Every term scaled by 6: (2/3)x·6 = 4x, (-4)·6 = -24, (1/2)x·6 = 3x, (+1)·6 = +6."
-              : "Click to multiply EVERY term—including standalone -4 and +1—by LCD = 6.";
-            render();
+      renderMicroLabFrame(shell, {
+        id: "U2.M2",
+        skill: "U2.S3",
+        seed: 2200 + mIdx,
+        title: "Shrink Before Multiplying",
+        goal: "Shrink top and bottom numbers before multiplying so the math stays small and easy.",
+        missionCount: missions.length,
+        missionIndex: mIdx,
+        stepIndex: op === "+" ? (tone === "crimson" ? 1 : 0) : (doneMul ? 2 : shrinkable ? 0 : 1),
+        totalSteps: op === "+" ? 2 : 3,
+        missionComplete: op === "+" ? tone === "crimson" : doneMul,
+        stepText: op === "+"
+          ? "Watch the sign — it is $+$, NOT $\\times$. Click top 3 and bottom 3 to see what happens."
+          : shrinkable
+          ? "Click one top number and one bottom number that share a common factor."
+          : !doneMul
+          ? "Nothing left to shrink! Click Multiply Straight Across to see the reduced answer."
+          : "All done — multiplying small numbers gave the reduced answer right away!",
+        takeawayLatex: tex,
+        takeawayText: msg || (op === "+" ? "Trap check: can you shrink across addition?" : "Pick a top number and a bottom number that divide by the same factor."),
+        takeawayTone: tone || (doneMul ? "teal" : ""),
+        canUndo: history.length > 0,
+        onUndo: undo,
+        onPin: options.onPin,
+        onReset: () => loadM(mIdx),
+        onNextMission: () => loadM(mIdx + 1),
+        buildStage: (stage) => {
+          const row = el("div", { style: "display:flex; align-items:center; justify-content:center; gap:1.25rem; padding:0.9rem; flex-wrap:wrap;" });
+          [0, 1].forEach((idx) => {
+            const col = el("div", { style: "display:flex; flex-direction:column; align-items:center; gap:0.35rem;" });
+            const topBtn = el("button", {
+              class: "factor-chip" + (selTop === idx ? " selected" : ""),
+              type: "button",
+              "data-next-action": selTop === null && idx === 0 && (shrinkable || op === "+") ? "true" : null,
+              style: "min-width:68px; font-size:1.1rem;",
+              onclick: () => { selTop = idx; resetIdle(); render(); }
+            }, String(nums[idx]));
+            const bar = el("div", { style: "width:68px; height:2px; background:var(--svg-axis);" });
+            const botBtn = el("button", {
+              class: "factor-chip",
+              type: "button",
+              "data-next-action": selTop !== null && idx === (selTop === 0 ? 1 : 0) ? "true" : null,
+              style: "min-width:68px; font-size:1.1rem;",
+              onclick: () => {
+                if (selTop === null) { msg = "Click a TOP number first, then a BOTTOM number."; tone = "amber"; render(); return; }
+                if (op === "+") {
+                  msg = "Stop — you can only shrink across multiplication (×), never across + or −. Check: $2/3 + 3/5 = 19/15$, not $2/5$.";
+                  tone = "crimson"; selTop = null; render(); return;
+                }
+                const g = global.Engine.MathTypes.Fraction.gcd(nums[selTop], dens[idx]);
+                if (g > 1) {
+                  history.push({ nums: nums.slice(), dens: dens.slice() });
+                  nums[selTop] /= g;
+                  dens[idx] /= g;
+                  msg = `Divided both by ${g} (÷${g})! Smaller numbers left to multiply.`;
+                  tone = "teal";
+                } else {
+                  msg = `${nums[selTop]} and ${dens[idx]} don't share a factor bigger than 1. Try another pair!`;
+                  tone = "amber";
+                }
+                selTop = null;
+                resetIdle();
+                render();
+              }
+            }, String(dens[idx]));
+            col.append(topBtn, bar, botBtn);
+            row.append(col);
+            if (idx === 0) row.append(el("span", { style: "font-size:1.5rem; font-weight:800;" }, op === "*" ? "×" : "+"));
+          });
+          stage.append(row);
+        },
+        buildControls: (ctrl) => {
+          if (op === "*" && !shrinkable && !doneMul) {
+            ctrl.append(el("button", {
+              class: "btn btn-primary btn-sm",
+              type: "button",
+              "data-next-action": "true",
+              onclick: () => { doneMul = true; msg = `Multiplied straight across: ${nums[0]} × ${nums[1]} = ${prodN} over ${dens[0]} × ${dens[1]} = ${prodD}.`; tone = "teal"; render(); }
+            }, "Multiply Straight Across"));
           }
-        }, current.cleared ? "Reset Fraction Equation" : "Multiply All Terms by LCD = 6");
-        shell.append(stage, btn, el("div", { class: "widget-prompt-strip", "aria-live": "polite" }, msg));
-      } else {
-        const steps = [
-          { num: "2x + 3y = 12", lit: "Ax + By = C", desc: "Start: isolate y." },
-          { num: "3y = 12 - 2x", lit: "By = C - Ax", desc: "Subtract the x-term from both sides." },
-          { num: "y = \\frac{12 - 2x}{3} = -\\frac{2}{3}x + 4", lit: "y = \\frac{C - Ax}{B}", desc: "Divide EVERY term on the right by the coefficient of y." }
-        ];
-        const st = steps[current.step];
-        stage.innerHTML = `<div class="contrast-grid"><div class="prompt-box" style="margin:0;"><div class="badge badge-teal">Numeric Twin</div><div class="u4-n" style="margin-top:0.5rem;"></div></div><div class="prompt-box" style="margin:0;"><div class="badge badge-indigo">Literal Formula</div><div class="u4-l" style="margin-top:0.5rem;"></div></div></div>`;
-        renderMath(stage.querySelector(".u4-n"), st.num, true);
-        renderMath(stage.querySelector(".u4-l"), st.lit, true);
-        const bar = el("div", { class: "no-print", style: "margin-top:0.65rem; display:flex; gap:0.5rem;" });
-        bar.append(
-          el("button", { class: "btn btn-sm", type: "button", disabled: current.step === 0 ? "true" : null, onclick: () => { current.step--; render(); } }, "Prev Step"),
-          el("button", { class: "btn btn-sm btn-primary", type: "button", disabled: current.step === 2 ? "true" : null, onclick: () => { current.step++; render(); } }, "Next Step")
-        );
-        shell.append(stage, bar, el("div", { class: "widget-prompt-strip", "aria-live": "polite" }, st.desc));
-      }
-    }
-
-    loadPreset(0);
-    container.append(shell);
-    return { loadPreset, reset: () => loadPreset(activePreset), undo: () => {}, destroy: () => { container.innerHTML = ""; } };
-  }
-
-  // =========================================================================
-  // 8. UNIT 5 SVG LAB: Mirror-Flip Inequality Line & Compound Dual-Ray
-  // =========================================================================
-
-  function createUnit5Widget(container, options = {}) {
-    let tab = "mirror"; // "mirror" | "compound"
-    let activePreset = 0;
-    let reflected = false;
-    let compMode = "AND"; // "AND" | "OR"
-    let leftPt = 2, rightPt = 5;
-
-    const shell = el("section", { class: "widget-shell" });
-
-    function loadPreset(idx) {
-      activePreset = idx;
-      if (idx === 0) {
-        tab = "mirror"; reflected = false; leftPt = 2; rightPt = 5;
-      } else if (idx === 1) {
-        tab = "mirror"; reflected = false; leftPt = -4; rightPt = 4;
-      } else {
-        tab = "compound"; compMode = "AND";
-      }
-      render();
-    }
-
-    function toX(v) {
-      return 40 + ((v + 12) / 24) * 620;
-    }
-
-    function render() {
-      shell.innerHTML = "";
-      const header = el("div", { class: "widget-header" });
-      header.innerHTML = `<div><span class="badge badge-indigo">U5</span> <strong>Mirror-Flip Inequality Line & Compound Dual-Ray</strong></div>`;
-      const pBar = el("div", { class: "preset-bar no-print" });
-      [
-        { label: "Preset 1: 2 < 5 Reflect", i: 0 },
-        { label: "Preset 2: Phantom Flip Contrast", i: 1 },
-        { label: "Preset 3: Compound AND / OR", i: 2 }
-      ].forEach((p) => {
-        pBar.append(el("button", { class: "preset-pill" + (activePreset === p.i ? " active" : ""), type: "button", onclick: () => loadPreset(p.i) }, p.label));
-      });
-      pBar.append(el("button", {
-        class: "btn btn-sm btn-ghost",
-        type: "button",
-        html: `${pinIconSvg()}<span>Pin</span>`,
-        onclick: () => options.onPin && options.onPin({ skill: tab === "mirror" ? "U5.S2" : "U5.S4", seed: 5501, mode: "practice", context: "Unit 5 SVG Lab" })
-      }));
-      header.append(pBar);
-      shell.append(header);
-
-      const stage = el("div", { class: "widget-stage" });
-
-      if (tab === "mirror") {
-        const aVal = reflected ? -leftPt : leftPt;
-        const bVal = reflected ? -rightPt : rightPt;
-        let ticks = "";
-        for (let v = -12; v <= 12; v += 2) {
-          const x = toX(v);
-          ticks += `<line x1="${x}" y1="88" x2="${x}" y2="100" stroke="${v === 0 ? "var(--svg-axis)" : "var(--svg-grid)"}" stroke-width="${v === 0 ? 2.5 : 1.2}"/>`;
-          ticks += `<text x="${x}" y="116" text-anchor="middle" font-size="11" fill="var(--text-muted)" class="tabular">${v}</text>`;
+          if (showHintBtn && shrinkable) {
+            ctrl.append(el("button", {
+              class: "btn btn-sm btn-ghost",
+              type: "button",
+              onclick: () => {
+                const gcd = global.Engine.MathTypes.Fraction.gcd;
+                for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+                  if (gcd(nums[i], dens[j]) > 1) {
+                    selTop = i;
+                    msg = `Hint: ${nums[i]} and ${dens[j]} both divide by ${gcd(nums[i], dens[j])}!`;
+                    tone = "amber";
+                    render();
+                    return;
+                  }
+                }
+              }
+            }, "Highlight a pair you can shrink"));
+          }
         }
-        stage.innerHTML = `<svg viewBox="0 0 700 140" role="img" aria-label="Mirror-Flip Inequality Number Line">
-          <line x1="${toX(0)}" y1="16" x2="${toX(0)}" y2="128" stroke="var(--accent-indigo)" stroke-width="2" stroke-dasharray="5 4"/>
-          <text x="${toX(0) + 6}" y="28" font-size="11" font-weight="700" fill="var(--accent-indigo)">Mirror (0)</text>
-          <line x1="28" y1="94" x2="672" y2="94" stroke="var(--svg-axis)" stroke-width="2"/>
-          ${ticks}
-          <g class="vec-flip">
-            <circle cx="${toX(aVal)}" cy="94" r="8" fill="var(--accent-teal)"/>
-            <text x="${toX(aVal)}" y="76" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-teal)">${aVal}</text>
-            <circle cx="${toX(bVal)}" cy="94" r="8" fill="var(--accent-crimson)"/>
-            <text x="${toX(bVal)}" y="76" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-crimson)">${bVal}</text>
-          </g>
-        </svg>`;
-        const ctrl = el("div", { class: "no-print", style: "margin-top:0.65rem; display:flex; gap:0.5rem; flex-wrap:wrap;" });
-        ctrl.append(
-          el("button", { class: "btn btn-sm btn-primary", type: "button", onclick: () => { reflected = !reflected; render(); } }, reflected ? "Reset Before Reflection" : "Multiply / Divide Both Sides by -1 (Reflect across 0)")
-        );
-        const strip = el("div", { class: "widget-prompt-strip", "aria-live": "polite" });
-        const tex = reflected ? `${aVal} > ${bVal} \\quad (\\text{Left/right order swapped} \\implies \\text{sign flipped!})` : `${aVal} < ${bVal}`;
-        strip.innerHTML = `<span class="u5-m"></span>`;
-        renderMath(strip.querySelector(".u5-m"), tex, false);
-        shell.append(stage, ctrl, strip);
-      } else {
-        // Stacked Compound AND / OR Dual-Ray (-2 < x <= 5)
-        const x1 = toX(-2), x2 = toX(5);
-        const isAnd = compMode === "AND";
-        stage.innerHTML = `<svg viewBox="0 0 700 185" role="img" aria-label="Compound AND OR Dual-Ray Visualizer">
-          <text x="16" y="38" font-size="11" font-weight="700" fill="var(--text-muted)">Ray A</text>
-          <line x1="70" y1="34" x2="660" y2="34" stroke="var(--svg-grid)" stroke-width="2"/>
-          <line x1="${x1}" y1="34" x2="660" y2="34" stroke="var(--accent-teal)" stroke-width="4"/>
-          <circle cx="${x1}" cy="34" r="6" fill="var(--bg-card)" stroke="var(--accent-teal)" stroke-width="2.5"/>
-
-          <text x="16" y="88" font-size="11" font-weight="700" fill="var(--text-muted)">Ray B</text>
-          <line x1="70" y1="84" x2="660" y2="84" stroke="var(--svg-grid)" stroke-width="2"/>
-          <line x1="70" y1="84" x2="${x2}" y2="84" stroke="var(--accent-indigo)" stroke-width="4"/>
-          <circle cx="${x2}" cy="84" r="6" fill="var(--accent-indigo)"/>
-
-          <text x="16" y="144" font-size="11" font-weight="700" fill="var(--text-primary)">${compMode}</text>
-          <line x1="70" y1="140" x2="660" y2="140" stroke="var(--svg-axis)" stroke-width="2"/>
-          ${isAnd
-            ? `<line x1="${x1}" y1="140" x2="${x2}" y2="140" stroke="var(--accent-teal)" stroke-width="5"/>
-               <circle cx="${x1}" cy="140" r="6" fill="var(--bg-card)" stroke="var(--accent-teal)" stroke-width="2.5"/>
-               <circle cx="${x2}" cy="140" r="6" fill="var(--accent-teal)"/>`
-            : `<line x1="70" y1="140" x2="660" y2="140" stroke="var(--accent-indigo)" stroke-width="5"/>`
-          }
-          <text x="${x1}" y="164" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text-primary)">-2</text>
-          <text x="${x2}" y="164" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text-primary)">5</text>
-        </svg>`;
-        const ctrl = el("div", { class: "no-print", style: "margin-top:0.65rem; display:flex; gap:0.5rem;" });
-        ctrl.append(
-          el("button", { class: "btn btn-sm " + (isAnd ? "btn-primary" : ""), type: "button", onclick: () => { compMode = "AND"; render(); } }, "AND (Overlap / Intersection)"),
-          el("button", { class: "btn btn-sm " + (!isAnd ? "btn-indigo" : ""), type: "button", onclick: () => { compMode = "OR"; render(); } }, "OR (Either / Union)")
-        );
-        const strip = el("div", { class: "widget-prompt-strip", "aria-live": "polite" });
-        strip.innerHTML = `<span class="u5-c"></span>`;
-        renderMath(strip.querySelector(".u5-c"), isAnd ? "-2 < x \\le 5 \\text{ (overlap zone only)}" : "x > -2 \\text{ or } x \\le 5 \\text{ (entire number line)}", false);
-        shell.append(stage, ctrl, strip);
-      }
+      });
     }
-
-    loadPreset(0);
+    const cleanKey = attachCtrlZ(shell, undo);
+    resetIdle();
+    render();
     container.append(shell);
-    return { loadPreset, reset: () => loadPreset(activePreset), undo: () => {}, destroy: () => { container.innerHTML = ""; } };
+    return {
+      loadMission: loadM,
+      toggleExplore: () => {},
+      reset: () => loadM(mIdx),
+      undo,
+      destroy: () => { clearTimeout(idleTimer); cleanKey(); container.innerHTML = ""; }
+    };
   }
 
+  // Register Batch 1 labs & reusable components
+  registry.set("U0.M1", createU0M1);
+  registry.set("U0.M2", createU0M2);
+  registry.set("U1.M1", createU1M1);
+  registry.set("U1.M2", createU1M2);
+  registry.set("U2.M1", createU2M1);
+  registry.set("U2.M2", createU2M2);
+
+  // Batch 2 & Batch 3 micro-labs will be appended immediately below before closing IIFE
+
+
   // =========================================================================
-  // 9. UNIT 6 SVG LAB: Percent-Stretch Double Number Line & Unit Dominoes
+  // 5. BATCH 2 GUIDED MICRO-LABS: UNITS 3–6 (U3.M1–U6.M2)
   // =========================================================================
 
-  function createUnit6Widget(container, options = {}) {
-    let tab = "percent"; // "percent" | "domino"
-    let activePreset = 0;
-    let pct = 75;
-    let baseVal = 80;
-    let dominoFlipped = false;
-    let dominoMsg = "Click the conversion domino to orient 'mi' in the denominator so it cancels diagonally, then click Cancel Units.";
-
-    const shell = el("section", { class: "widget-shell" });
-
-    function loadPreset(idx) {
-      activePreset = idx;
-      if (idx === 0) {
-        tab = "percent"; pct = 75; baseVal = 80;
-      } else if (idx === 1) {
-        tab = "percent"; pct = 88; baseVal = 100;
-      } else {
-        tab = "domino"; dominoFlipped = true;
-        dominoMsg = "Currently 'mi' sits in BOTH numerators! Click Flip Tile, then click Cancel Units.";
+  // U3.M1 — Group Matching Terms (U3.S2)
+  function createU3M1(container, options = {}) {
+    const MISSIONS = [
+      {
+        title: "Combine like terms",
+        expr: "3x + 5 - x + 2",
+        tiles: [
+          { id: 1, c: 3, v: "x" },
+          { id: 2, c: 5, v: "" },
+          { id: 3, c: -1, v: "x" },
+          { id: 4, c: 2, v: "" }
+        ]
+      },
+      {
+        title: "Keep x² separate from x",
+        expr: "3x^2 - 5x + 2x^2 + x - 7",
+        tiles: [
+          { id: 1, c: 3, v: "x^2" },
+          { id: 2, c: -5, v: "x" },
+          { id: 3, c: 2, v: "x^2" },
+          { id: 4, c: 1, v: "x" },
+          { id: 5, c: -7, v: "" }
+        ]
+      },
+      {
+        title: "Watch the minus signs",
+        expr: "4a - 7b - 6a + 2b",
+        tiles: [
+          { id: 1, c: 4, v: "a" },
+          { id: 2, c: -7, v: "b" },
+          { id: 3, c: -6, v: "a" },
+          { id: 4, c: 2, v: "b" }
+        ]
       }
+    ];
+    let mIdx = 0;
+    let tiles = [];
+    let history = [];
+    let selIdx = null;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function fmtTile(t, isFirst) {
+      if (t.c === 0) return "0";
+      const sign = t.c < 0 ? "-" : (isFirst ? "" : "+");
+      const abs = Math.abs(t.c);
+      if (!t.v) return `${sign}${abs}`;
+      return `${sign}${abs === 1 ? "" : abs}${t.v}`;
+    }
+    function fmtLatex(list) {
+      const nonZero = list.filter((t) => t.c !== 0);
+      if (!nonZero.length) return "0";
+      return nonZero.map((t, i) => fmtTile(t, i === 0)).join(" ");
+    }
+    function hasMatchingPair(list) {
+      const seen = new Set();
+      for (const t of list) {
+        if (t.c === 0) continue;
+        if (seen.has(t.v)) return true;
+        seen.add(t.v);
+      }
+      return false;
+    }
+    function loadM(i) {
+      mIdx = i;
+      tiles = MISSIONS[i].tiles.map((t) => ({ ...t }));
+      history = [];
+      selIdx = null;
+      msg = "Click any two tiles that have the exact same letter part to combine them.";
+      tone = "";
+      render();
+    }
+    function undo() {
+      if (!history.length) return;
+      tiles = history.pop();
+      selIdx = null;
+      msg = "Undid last merge.";
+      tone = "";
+      render();
+    }
+    function clickTile(idx) {
+      if (selIdx === null) {
+        selIdx = idx;
+        msg = `Selected ${fmtTile(tiles[idx], false)}. Now click another tile with the same letter part.`;
+        tone = "";
+        render();
+        return;
+      }
+      if (selIdx === idx) {
+        selIdx = null;
+        msg = "Selection cleared. Click a tile to start pairing.";
+        tone = "";
+        render();
+        return;
+      }
+      const a = tiles[selIdx];
+      const b = tiles[idx];
+      if (a.v !== b.v) {
+        const testVal = 2;
+        const valA = a.v === "x^2" ? a.c * testVal * testVal : (a.v ? a.c * testVal : a.c);
+        const valB = b.v === "x^2" ? b.c * testVal * testVal : (b.v ? b.c * testVal : b.c);
+        const sumLabel = `${fmtTile(a, true)} ${fmtTile(b, false)}`;
+        const wrongC = a.c + b.c;
+        const wrongVar = a.v || b.v;
+        const wrongVal = wrongVar === "x^2" ? wrongC * testVal * testVal : wrongC * testVal;
+        msg = `Can't combine unlike terms! Test with letter = 2: ${sumLabel} gives ${valA + valB}, NOT ${wrongC}${wrongVar} = ${wrongVal}.`;
+        tone = "crimson";
+        selIdx = null;
+        render();
+        return;
+      }
+      history.push(tiles.map((t) => ({ ...t })));
+      const merged = { id: Date.now(), c: a.c + b.c, v: a.v };
+      const keepIdx = Math.min(selIdx, idx);
+      const dropIdx = Math.max(selIdx, idx);
+      const next = [];
+      tiles.forEach((t, i) => {
+        if (i === keepIdx) {
+          if (merged.c !== 0) next.push(merged);
+        } else if (i !== dropIdx) {
+          next.push(t);
+        }
+      });
+      tiles = next;
+      selIdx = null;
+      const done = !hasMatchingPair(tiles);
+      msg = done
+        ? "All matching terms are combined! No more like terms left."
+        : `Combined ${fmtTile(a, true)} and ${fmtTile(b, false)} → ${fmtTile(merged, true)}. Keep pairing!`;
+      tone = "teal";
       render();
     }
 
     function render() {
-      shell.innerHTML = "";
-      const header = el("div", { class: "widget-header" });
-      header.innerHTML = `<div><span class="badge badge-indigo">U6</span> <strong>Percent Double Number Line & Unit Dominoes</strong></div>`;
-      const pBar = el("div", { class: "preset-bar no-print" });
-      [
-        { label: "Preset 1: $60 after 25% off", i: 0 },
-        { label: "Preset 2: 20% off + 10% tax", i: 1 },
-        { label: "Preset 3: 60 mi/hr → ft/sec", i: 2 }
-      ].forEach((p) => {
-        pBar.append(el("button", { class: "preset-pill" + (activePreset === p.i ? " active" : ""), type: "button", onclick: () => loadPreset(p.i) }, p.label));
+      const m = MISSIONS[mIdx];
+      const done = !hasMatchingPair(tiles);
+      renderMicroLabFrame(shell, {
+        id: "U3.M1",
+        skill: "U3.S2",
+        seed: 3100 + mIdx,
+        title: "Group Matching Terms",
+        goal: "Every sign belongs to the tile after it. Combine only tiles with the exact same letter part.",
+        missionCount: MISSIONS.length,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: done ? 2 : (selIdx !== null ? 1 : 0),
+        totalSteps: 2,
+        missionComplete: done,
+        stepText: done
+          ? "Simplified! Try the next mission to practice with exponents and minus signs."
+          : (selIdx !== null ? "Click a second tile with the exact same letter part to merge them." : "Click a sign-locked tile to pick it up."),
+        takeawayLatex: `${m.expr} = ${fmtLatex(tiles)}`,
+        takeawayText: msg,
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onUndo: undo,
+        canUndo: history.length > 0,
+        onReset: () => loadM(mIdx),
+        buildStage: (stage) => {
+          const row = el("div", { style: "display:flex; flex-wrap:wrap; gap:0.6rem; justify-content:center; align-items:center;" });
+          tiles.forEach((t, i) => {
+            const isSel = selIdx === i;
+            const color = t.v === "x^2" ? "var(--accent-indigo)" : (t.v === "x" || t.v === "a" ? "var(--accent-teal)" : (t.v === "b" ? "var(--accent-amber)" : "var(--text-secondary)"));
+            const btn = el("button", {
+              type: "button",
+              class: "move-chip",
+              "data-next-action": (!done && selIdx === null && i === 0) ? "true" : null,
+              style: `font-size:1.15rem; font-weight:700; min-width:74px; justify-content:center; border-color:${isSel ? "var(--accent-indigo)" : color}; background:${isSel ? "var(--tint-indigo)" : "var(--bg-surface)"};`,
+              onclick: () => clickTile(i)
+            });
+            renderMath(btn, fmtTile(t, false), false);
+            row.append(btn);
+          });
+          stage.append(row);
+        }
       });
-      pBar.append(el("button", {
-        class: "btn btn-sm btn-ghost",
-        type: "button",
-        html: `${pinIconSvg()}<span>Pin</span>`,
-        onclick: () => options.onPin && options.onPin({ skill: tab === "percent" ? "U6.S5" : "U6.S3", seed: 6601, mode: "practice", context: "Unit 6 SVG Lab" })
-      }));
-      header.append(pBar);
-      shell.append(header);
+    }
+    const cleanKey = attachCtrlZ(shell, undo);
+    loadM(0);
+    container.append(shell);
+    return {
+      loadMission: loadM,
+      toggleExplore: () => {},
+      reset: () => loadM(mIdx),
+      undo,
+      destroy: () => { cleanKey(); container.innerHTML = ""; }
+    };
+  }
 
-      const stage = el("div", { class: "widget-stage" });
+  // U3.M2 — Box Multiplier (U3.S3)
+  function createU3M2(container, options = {}) {
+    const MISSIONS = [
+      { label: "-3(2x - 4)", leading: null, outside: -3, hideOne: false, terms: [{ c: 2, v: "x" }, { c: -4, v: "" }] },
+      { label: "-(4x - 7)", leading: null, outside: -1, hideOne: true, terms: [{ c: 4, v: "x" }, { c: -7, v: "" }] },
+      { label: "5 - 2(3x - 4)", leading: 5, outside: -2, hideOne: false, terms: [{ c: 3, v: "x" }, { c: -4, v: "" }] }
+    ];
+    let mIdx = 0;
+    let revealedOne = false;
+    let filled = [false, false];
+    let addedLeading = false;
+    let exploreOpen = false;
+    let custom = { out: -4, t1: 2, t2: -3 };
+    let useCustom = false;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
 
-      if (tab === "percent") {
-        const dollarVal = ((pct / 100) * baseVal).toFixed(2).replace(/\.00$/, "");
-        const barW = 580;
-        const fillW = Math.min(barW, (pct / 150) * barW);
-        stage.innerHTML = `<svg viewBox="0 0 700 150" role="img" aria-label="Percent-Stretch Double Number Line">
-          <rect x="60" y="34" width="${barW}" height="32" rx="6" fill="var(--bg-card)" stroke="var(--svg-axis)" stroke-width="1.6"/>
-          <rect x="60" y="34" width="${fillW}" height="32" rx="6" fill="var(--tint-teal)" stroke="var(--accent-teal)" stroke-width="2"/>
-          <line x1="60" y1="98" x2="${60 + barW}" y2="98" stroke="var(--svg-axis)" stroke-width="2"/>
-          ${[0, 25, 50, 75, 100, 125, 150].map((p) => {
-            const x = 60 + (p / 150) * barW;
-            return `<line x1="${x}" y1="92" x2="${x}" y2="104" stroke="var(--svg-axis)" stroke-width="1.5"/>
-              <text x="${x}" y="122" text-anchor="middle" font-size="11" fill="var(--text-muted)" class="tabular">${p}%</text>
-              <text x="${x}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text-primary)" class="tabular">$${((p / 100) * baseVal).toFixed(0)}</text>`;
-          }).join("")}
-          <text x="${60 + fillW}" y="55" text-anchor="middle" font-size="12" font-weight="700" fill="var(--accent-teal)">$${dollarVal} (${pct}%)</text>
-        </svg>`;
-        const sl = el("input", { type: "range", min: "10", max: "150", step: "5", value: String(pct), "aria-label": "Retained percent" });
-        sl.addEventListener("input", () => { pct = Number(sl.value); render(); });
-        const ctrl = el("div", { class: "no-print", style: "margin-top:0.65rem; display:flex; align-items:center; gap:0.75rem;" });
-        ctrl.append(el("strong", {}, `Multiplier: ${(pct / 100).toFixed(2)}P`), sl);
-        const strip = el("div", { class: "widget-prompt-strip", "aria-live": "polite" });
-        strip.textContent = activePreset === 0
-          ? "Reverse-Percent Check: $60 at 75% splits into three $20 chunks (25% each) → 100% is $80 (not $60 + 25% of $60 = $75!)."
-          : `At ${pct}% of $${baseVal}, the value is $${dollarVal} (note: 20% off then 10% tax = 1.10 × 0.80 = 0.88, NOT 10% off!).`;
-        shell.append(stage, ctrl, strip);
-      } else {
-        const top2 = dominoFlipped ? "1 mi" : "5280 ft";
-        const bot2 = dominoFlipped ? "5280 ft" : "1 mi";
-        stage.innerHTML = `<div style="display:flex; align-items:center; justify-content:center; gap:1rem; padding:1rem; flex-wrap:wrap;">
-          <div class="prompt-box" style="margin:0; text-align:center;"><strong>60 mi</strong><hr style="margin:0.25rem 0;"><strong>1 hr</strong></div>
-          <span style="font-size:1.3rem; font-weight:700;">×</span>
-          <div class="prompt-box" style="margin:0; text-align:center; border-color:${dominoFlipped ? "var(--accent-crimson)" : "var(--accent-teal)"};"><strong>${top2}</strong><hr style="margin:0.25rem 0;"><strong>${bot2}</strong></div>
-          <span style="font-size:1.3rem; font-weight:700;">×</span>
-          <div class="prompt-box" style="margin:0; text-align:center;"><strong>1 hr</strong><hr style="margin:0.25rem 0;"><strong>3600 sec</strong></div>
-        </div>`;
-        const ctrl = el("div", { class: "no-print", style: "margin-top:0.65rem; display:flex; gap:0.5rem;" });
-        ctrl.append(
-          el("button", { class: "btn btn-sm", type: "button", onclick: () => { dominoFlipped = !dominoFlipped; dominoMsg = dominoFlipped ? "Flipped: 'mi' is now on top." : "Flipped: 'mi' is now diagonally opposite in the denominator!"; render(); } }, "Flip Middle Domino"),
-          el("button", {
-            class: "btn btn-sm btn-primary",
-            type: "button",
+    function cur() {
+      if (useCustom) {
+        return { label: `${custom.out}(${custom.t1}x ${custom.t2 < 0 ? "-" : "+"} ${Math.abs(custom.t2)})`, leading: null, outside: custom.out, hideOne: false, terms: [{ c: custom.t1, v: "x" }, { c: custom.t2, v: "" }] };
+      }
+      return MISSIONS[mIdx];
+    }
+    function fmtTerm(c, v, isFirst) {
+      const sign = c < 0 ? "-" : (isFirst ? "" : "+");
+      const abs = Math.abs(c);
+      if (!v) return `${sign}${abs}`;
+      return `${sign}${abs === 1 ? "" : abs}${v}`;
+    }
+    function loadM(i) {
+      mIdx = i;
+      useCustom = false;
+      revealedOne = !MISSIONS[i].hideOne;
+      filled = [false, false];
+      addedLeading = false;
+      msg = MISSIONS[i].leading !== null
+        ? "Notice the Amber STOP wall! Never subtract 5 - 2 first — multiply inside the box first, then add 5 last."
+        : (MISSIONS[i].hideOne ? "A minus sign in front of parentheses is an invisible -1. Reveal it first!" : "Click each box to multiply the outside number by that inside term.");
+      tone = MISSIONS[i].leading !== null ? "amber" : "";
+      render();
+    }
+
+    function render() {
+      const m = cur();
+      const p0 = m.outside * m.terms[0].c;
+      const p1 = m.outside * m.terms[1].c;
+      const bothFilled = filled[0] && filled[1];
+      const needsLead = m.leading !== null && !addedLeading;
+      const done = bothFilled && !needsLead;
+
+      let latex = m.label;
+      if (bothFilled && !needsLead) {
+        const finalConst = p1 + (m.leading || 0);
+        latex = `${m.label} = ${fmtTerm(p0, "x", true)} ${fmtTerm(finalConst, "", false)}`;
+      } else if (bothFilled && needsLead) {
+        latex = `${m.label} = ${m.leading} ${fmtTerm(p0, "x", false)} ${fmtTerm(p1, "", false)}`;
+      }
+
+      const totalSteps = (m.hideOne ? 1 : 0) + 2 + (m.leading !== null ? 1 : 0);
+      const stepIndex = (!revealedOne ? 0 : (m.hideOne ? 1 : 0) + (filled[0] ? 1 : 0) + (filled[1] ? 1 : 0) + (addedLeading ? 1 : 0));
+
+      renderMicroLabFrame(shell, {
+        id: "U3.M2",
+        skill: "U3.S3",
+        seed: 3200 + mIdx,
+        title: "Box Multiplier",
+        goal: "Multiply the outside number by EVERY term inside the box — and watch the STOP wall when a number sits in front.",
+        missionCount: MISSIONS.length,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: Math.min(stepIndex, totalSteps),
+        totalSteps,
+        missionComplete: done,
+        stepText: !revealedOne
+          ? "Click 'Reveal Invisible −1' to see what is really multiplying the parentheses."
+          : (!filled[0] ? "Click the left box to multiply the outside factor by the first term."
+            : (!filled[1] ? "Click the right box to multiply the outside factor by the second term (watch the sign!)."
+              : (needsLead ? `Now combine the waiting ${m.leading} with ${fmtTerm(p1, "", true)}.` : "Done! Every term got multiplied cleanly."))),
+        takeawayLatex: latex,
+        takeawayText: msg,
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onReset: () => loadM(mIdx),
+        exploreOpen,
+        exploreLabel: "Try Your Own Expression",
+        onToggleExplore: () => { exploreOpen = !exploreOpen; render(); },
+        buildStage: (stage) => {
+          const wrap = el("div", { style: "display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:0.75rem;" });
+          if (m.leading !== null) {
+            const leadBox = el("div", {
+              style: `padding:0.7rem 1rem; border-radius:var(--radius-sm); border:2px solid var(--border-strong); background:var(--bg-surface); font-size:1.25rem; font-weight:800; opacity:${addedLeading ? "0.45" : "1"};`
+            }, String(m.leading));
+            const wall = el("div", { class: "stop-wall" }, "STOP — Add Last");
+            wrap.append(leadBox, wall);
+          }
+          const grid = el("div", { style: "display:grid; grid-template-columns: auto 115px 115px; gap:0.45rem; align-items:center;" });
+          grid.append(el("div", {}));
+          m.terms.forEach((t) => {
+            const hdr = el("div", { style: "text-align:center; font-weight:700; color:var(--accent-indigo); padding:0.25rem;" });
+            renderMath(hdr, fmtTerm(t.c, t.v, false), false);
+            grid.append(hdr);
+          });
+          const outEl = el("div", { style: "padding:0.5rem 0.75rem; font-weight:800; color:var(--accent-teal); text-align:right;" });
+          renderMath(outEl, revealedOne ? String(m.outside) : "-", false);
+          grid.append(outEl);
+
+          m.terms.forEach((t, idx) => {
+            const prod = m.outside * t.c;
+            const isNext = revealedOne && ((idx === 0 && !filled[0]) || (idx === 1 && filled[0] && !filled[1]));
+            const cell = el("button", {
+              type: "button",
+              class: "move-chip",
+              disabled: !revealedOne ? "true" : null,
+              "data-next-action": isNext ? "true" : null,
+              style: `height:56px; justify-content:center; font-size:1.05rem; font-weight:700; border-color:${filled[idx] ? "var(--accent-teal)" : "var(--border-strong)"}; background:${filled[idx] ? "var(--tint-teal)" : "var(--bg-surface)"};`,
+              onclick: () => {
+                filled[idx] = true;
+                msg = `${m.outside} × (${fmtTerm(t.c, t.v, true)}) = ${fmtTerm(prod, t.v, true)}.` + (m.outside < 0 && t.c < 0 ? " Negative times negative is positive!" : "");
+                tone = "teal";
+                render();
+              }
+            });
+            if (filled[idx]) renderMath(cell, fmtTerm(prod, t.v, false), false);
+            else cell.textContent = "Click to multiply";
+            grid.append(cell);
+          });
+          wrap.append(grid);
+          stage.append(wrap);
+        },
+        buildControls: (ctrl) => {
+          if (!revealedOne) {
+            ctrl.append(el("button", {
+              type: "button", class: "btn btn-primary btn-sm", "data-next-action": "true",
+              onclick: () => { revealedOne = true; msg = "A minus sign in front of parentheses is −1 × everything inside."; tone = "teal"; render(); }
+            }, "Reveal Invisible −1"));
+          }
+          if (bothFilled && needsLead) {
+            ctrl.append(el("button", {
+              type: "button", class: "btn btn-primary btn-sm", "data-next-action": "true",
+              onclick: () => { addedLeading = true; msg = `Added the waiting ${m.leading} to ${p1} → ${m.leading + p1}. Notice we NEVER did 5 − 2!`; tone = "teal"; render(); }
+            }, `Add Waiting ${m.leading} Last`));
+          }
+        },
+        buildExplore: (ex) => {
+          const iOut = el("input", { class: "math-input", type: "number", value: String(custom.out), style: "width:70px;", "aria-label": "Outside number" });
+          const iT1 = el("input", { class: "math-input", type: "number", value: String(custom.t1), style: "width:70px;", "aria-label": "First coefficient" });
+          const iT2 = el("input", { class: "math-input", type: "number", value: String(custom.t2), style: "width:70px;", "aria-label": "Constant term" });
+          const go = el("button", {
+            type: "button", class: "btn btn-sm btn-primary",
             onclick: () => {
-              dominoMsg = dominoFlipped
-                ? "Cannot cancel! Both 'mi' sit in the numerator (mi · mi = mi²). Flip the domino first."
-                : "Units canceled diagonally (mi and hr)! Result: (60 × 5280) / 3600 = 88 ft/sec.";
-              render();
+              custom = { out: parseInt(iOut.value, 10) || -2, t1: parseInt(iT1.value, 10) || 3, t2: parseInt(iT2.value, 10) || -4 };
+              useCustom = true; revealedOne = true; filled = [false, false]; addedLeading = false;
+              msg = "Click each box to distribute your custom expression."; tone = ""; render();
             }
-          }, "Cancel Units")
-        );
-        shell.append(stage, ctrl, el("div", { class: "widget-prompt-strip", "aria-live": "polite" }, dominoMsg));
-      }
+          }, "Load Box");
+          ex.append(el("span", { class: "muted" }, "a(bx + c):"), iOut, el("span", {}, "("), iT1, el("span", {}, "x +"), iT2, el("span", {}, ")"), go);
+        }
+      });
     }
-
-    loadPreset(0);
+    loadM(0);
     container.append(shell);
-    return { loadPreset, reset: () => loadPreset(activePreset), undo: () => {}, destroy: () => { container.innerHTML = ""; } };
+    return {
+      loadMission: loadM,
+      toggleExplore: (v) => { exploreOpen = typeof v === "boolean" ? v : !exploreOpen; render(); },
+      reset: () => loadM(mIdx),
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
   }
 
-  // =========================================================================
-  // 10. UNIT 7 SVG LAB: Exponent Expander, Division Ladder & Radical Extractor
-  // =========================================================================
+  // U4.M1 — Balance Scale (U4.S1)
+  function createU4M1(container, options = {}) {
+    const MISSIONS = [
+      { lx: 2, lc: 3, rx: 0, rc: 11, label: "2x + 3 = 11" },
+      { lx: 3, lc: 2, rx: 1, rc: 10, label: "3x + 2 = x + 10" }
+    ];
+    let mIdx = 0;
+    let st = { lx: 2, lc: 3, rx: 0, rc: 11 };
+    let history = [];
+    let tilted = false;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
 
-  function createUnit7Widget(container, options = {}) {
-    let tab = "expand"; // "expand" | "ladder" | "radical"
-    let activePreset = 0;
-    let expanded = false;
-    let ladderStep = 3; // 3 down to -3
-    let radNum = 72;
-    let radFactor = 4; // 4 gives 2sqrt(18) amber warning; 36 gives 6sqrt(2) teal
-
-    const shell = el("section", { class: "widget-shell" });
-
-    function loadPreset(idx) {
-      activePreset = idx;
-      if (idx === 0) {
-        tab = "expand"; expanded = false;
-      } else if (idx === 1) {
-        tab = "ladder"; ladderStep = 3;
+    function loadM(i) {
+      mIdx = i;
+      const m = MISSIONS[i];
+      st = { lx: m.lx, lc: m.lc, rx: m.rx, rc: m.rc };
+      history = [];
+      tilted = false;
+      msg = "Keep the scale level! Whatever you remove or split on one side, do to the other side too.";
+      tone = "";
+      render();
+    }
+    function undo() {
+      if (!history.length) return;
+      st = history.pop();
+      tilted = false;
+      msg = "Undid last move.";
+      tone = "";
+      render();
+    }
+    function fmtSide(x, c) {
+      const parts = [];
+      if (x) parts.push(x === 1 ? "x" : `${x}x`);
+      if (c || !parts.length) parts.push(String(c));
+      return parts.join(" + ");
+    }
+    function applyMove(dx, dc, div, label) {
+      history.push({ ...st });
+      tilted = false;
+      if (div) {
+        st = { lx: st.lx / div, lc: st.lc / div, rx: st.rx / div, rc: st.rc / div };
       } else {
-        tab = "radical"; radNum = 72; radFactor = 4;
+        st = { lx: st.lx + dx, lc: st.lc + dc, rx: st.rx + dx, rc: st.rc + dc };
       }
+      const solved = st.lx === 1 && st.lc === 0 && st.rx === 0;
+      msg = solved ? `Balanced and solved! One x block weighs ${st.rc}.` : `${label} — the beam stays perfectly level!`;
+      tone = "teal";
       render();
     }
 
     function render() {
-      shell.innerHTML = "";
-      const header = el("div", { class: "widget-header" });
-      header.innerHTML = `<div><span class="badge badge-indigo">U7</span> <strong>Exponent Expander, Division Ladder & Radical Extractor</strong></div>`;
-      const pBar = el("div", { class: "preset-bar no-print" });
-      [
-        { label: "Preset 1: (3x⁴)² Expander", i: 0 },
-        { label: "Preset 2: 2³ → 2⁻³ Ladder", i: 1 },
-        { label: "Preset 3: √72 Extractor", i: 2 }
-      ].forEach((p) => {
-        pBar.append(el("button", { class: "preset-pill" + (activePreset === p.i ? " active" : ""), type: "button", onclick: () => loadPreset(p.i) }, p.label));
-      });
-      pBar.append(el("button", {
-        class: "btn btn-sm btn-ghost",
-        type: "button",
-        html: `${pinIconSvg()}<span>Pin</span>`,
-        onclick: () => options.onPin && options.onPin({ skill: tab === "expand" ? "U7.S1" : tab === "ladder" ? "U7.S2" : "U7.S4", seed: 7701, mode: "practice", context: "Unit 7 SVG Lab" })
-      }));
-      header.append(pBar);
-      shell.append(header);
+      const solved = st.lx === 1 && st.lc === 0 && st.rx === 0;
+      const angle = tilted ? -11 : 0;
+      const nextStepText = solved
+        ? `Solved: x = ${st.rc}! Try the next mission.`
+        : (st.rx > 0 ? `Remove ${st.rx} x-block from both sides so x is only on the left.`
+          : (st.lc > 0 ? `Take ${st.lc} away from both sides to leave the x-blocks alone.`
+            : `Split both sides into ${st.lx} equal groups to find one x.`));
 
-      const stage = el("div", { class: "widget-stage" });
-
-      if (tab === "expand") {
-        stage.innerHTML = expanded
-          ? `<div style="display:flex; gap:0.4rem; flex-wrap:wrap; justify-content:center; padding:0.9rem;">
-              <span class="badge badge-crimson">3</span><span class="badge badge-indigo">x</span><span class="badge badge-indigo">x</span><span class="badge badge-indigo">x</span><span class="badge badge-indigo">x</span>
-              <span style="font-weight:700; padding:0 0.3rem;">·</span>
-              <span class="badge badge-crimson">3</span><span class="badge badge-indigo">x</span><span class="badge badge-indigo">x</span><span class="badge badge-indigo">x</span><span class="badge badge-indigo">x</span>
-            </div>
-            <div class="u7-exp math-display" style="text-align:center;"></div>`
-          : `<div class="u7-exp math-display" style="text-align:center; padding:1rem;"></div>`;
-        renderMath(stage.querySelector(".u7-exp"), expanded ? "(3 \\cdot 3) \\cdot x^{4+4} = 9x^{8}" : "(3x^{4})^{2}", true);
-        const btn = el("button", { class: "btn btn-sm btn-primary no-print", type: "button", style: "margin-top:0.65rem;", onclick: () => { expanded = !expanded; render(); } }, expanded ? "Collapse" : "Expand Into Factors");
-        const strip = el("div", { class: "widget-prompt-strip", "aria-live": "polite" }, expanded ? "Notice TWO 3-chips (3 · 3 = 9), fixing the classic (3x⁴)² = 3x⁸ trap!" : "Click Expand to see why both the coefficient 3 and x⁴ get squared.");
-        shell.append(stage, btn, strip);
-      } else if (tab === "ladder") {
-        const rows = [3, 2, 1, 0, -1, -2, -3];
-        const valMap = { 3: "8", 2: "4", 1: "2", 0: "1", "-1": "\\frac{1}{2}", "-2": "\\frac{1}{4}", "-3": "\\frac{1}{8}" };
-        let html = `<div style="display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:0.4rem; padding:0.5rem;">`;
-        rows.forEach((e) => {
-          const active = e === ladderStep;
-          const visible = e >= ladderStep;
-          html += `<div class="prompt-box" style="margin:0; text-align:center; padding:0.5rem; opacity:${visible ? 1 : 0.3}; border-color:${active ? "var(--accent-indigo)" : "var(--border-subtle)"};">
-            <div class="u7-l-k-${e + 3}"></div>
-            <div class="u7-l-v-${e + 3}" style="margin-top:0.35rem; font-weight:700;"></div>
-          </div>`;
-        });
-        html += `</div>`;
-        stage.innerHTML = html;
-        rows.forEach((e) => {
-          renderMath(stage.querySelector(`.u7-l-k-${e + 3}`), `2^{${e}}`, false);
-          renderMath(stage.querySelector(`.u7-l-v-${e + 3}`), valMap[e], false);
-        });
-        const ctrl = el("div", { class: "no-print", style: "margin-top:0.65rem; display:flex; gap:0.5rem;" });
-        ctrl.append(
-          el("button", { class: "btn btn-sm btn-primary", type: "button", disabled: ladderStep <= -3 ? "true" : null, onclick: () => { ladderStep--; render(); } }, "Divide by 2 (Step Down)"),
-          el("button", { class: "btn btn-sm", type: "button", onclick: () => { ladderStep = 3; render(); } }, "Reset to 2³")
-        );
-        const strip = el("div", { class: "widget-prompt-strip", "aria-live": "polite" }, "Each step divides by 2: 2⁰ = 1, and 2⁻³ = 1/8 > 0 (positive reciprocal, NEVER -6 or -8!).");
-        shell.append(stage, ctrl, strip);
-      } else {
-        const k = Math.sqrt(radFactor);
-        const rem = radNum / radFactor;
-        const fully = global.Engine.MathTypes.Radical.largestSquareFactor(rem) === 1;
-        stage.innerHTML = `<div class="u7-rad math-display" style="text-align:center; padding:0.85rem;"></div>`;
-        renderMath(stage.querySelector(".u7-rad"), `\\sqrt{${radNum}} = \\sqrt{${radFactor} \\cdot ${rem}} = ${k}\\sqrt{${rem}}`, true);
-        const ctrl = el("div", { class: "no-print", style: "margin-top:0.65rem; display:flex; gap:0.5rem; flex-wrap:wrap;" });
-        [4, 9, 36].forEach((sq) => {
-          ctrl.append(el("button", { class: "btn btn-sm " + (radFactor === sq ? "btn-indigo" : ""), type: "button", onclick: () => { radFactor = sq; render(); } }, `Extract √${sq} (${Math.sqrt(sq)})`));
-        });
-        const strip = el("div", { class: "widget-prompt-strip", "aria-live": "polite" });
-        strip.innerHTML = fully
-          ? `<strong style="color:var(--accent-teal);">Fully simplified!</strong> ${rem} has no perfect square factor > 1.`
-          : `<strong style="color:var(--accent-amber);">Keep going!</strong> ${rem} still contains a perfect square factor—try extracting the LARGEST square (36).`;
-        shell.append(stage, ctrl, strip);
-      }
-    }
-
-    loadPreset(0);
-    container.append(shell);
-    return { loadPreset, reset: () => loadPreset(activePreset), undo: () => {}, destroy: () => { container.innerHTML = ""; } };
-  }
-
-  // =========================================================================
-  // 11. UNIT 8 SVG LAB: Live Coordinate Plane [-8, 8] & Slope-Triangle Explorer
-  // =========================================================================
-
-  function renderPrintCoordGrid(params = {}) {
-    const size = params.size || 240;
-    const min = -8, max = 8;
-    const pad = 20;
-    const span = size - pad * 2;
-    const toPx = (v) => pad + ((v - min) / (max - min)) * span;
-    const toPy = (v) => pad + ((max - v) / (max - min)) * span;
-
-    let lines = "";
-    for (let v = min; v <= max; v++) {
-      const px = toPx(v);
-      const py = toPy(v);
-      const isAxis = v === 0;
-      const stroke = isAxis ? "var(--svg-axis)" : "var(--svg-grid)";
-      const sw = isAxis ? 1.8 : 0.7;
-      lines += `<line x1="${px}" y1="${pad}" x2="${px}" y2="${size - pad}" stroke="${stroke}" stroke-width="${sw}"/>`;
-      lines += `<line x1="${pad}" y1="${py}" x2="${size - pad}" y2="${py}" stroke="${stroke}" stroke-width="${sw}"/>`;
-      if (v % 4 === 0 && v !== 0) {
-        lines += `<text x="${px}" y="${toPy(0) + 12}" text-anchor="middle" font-size="9" fill="var(--text-muted)">${v}</text>`;
-        lines += `<text x="${toPx(0) - 10}" y="${py + 3}" text-anchor="middle" font-size="9" fill="var(--text-muted)">${v}</text>`;
-      }
-    }
-    let pts = "";
-    if (Array.isArray(params.points)) {
-      params.points.forEach((p) => {
-        pts += `<circle cx="${toPx(p.x)}" cy="${toPy(p.y)}" r="4" fill="var(--accent-indigo)"/>`;
-      });
-    }
-    return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="Coordinate Plane -8 to 8" style="display:block;">
-      <rect width="${size}" height="${size}" fill="var(--bg-card)"/>
-      ${lines}
-      <text x="${size - 10}" y="${toPy(0) - 4}" font-size="10" font-weight="700" fill="var(--svg-axis)">x</text>
-      <text x="${toPx(0) + 5}" y="13" font-size="10" font-weight="700" fill="var(--svg-axis)">y</text>
-      ${pts}
-    </svg>`;
-  }
-
-  function createUnit8Widget(container, options = {}) {
-    let activePreset = 0;
-    let p1 = { x: -2, y: -1 };
-    let p2 = { x: 2, y: 5 };
-    let tableDx = 1;
-
-    const shell = el("section", { class: "widget-shell" });
-
-    function loadPreset(idx) {
-      activePreset = idx;
-      if (idx === 0) {
-        p1 = { x: -2, y: -1 }; p2 = { x: 2, y: 5 }; tableDx = 1;
-      } else if (idx === 1) {
-        p1 = { x: 4, y: -3 }; p2 = { x: 4, y: 5 }; tableDx = 1;
-      } else {
-        p1 = { x: 0, y: 2 }; p2 = { x: 2, y: 5 }; tableDx = 2;
-      }
-      render();
-    }
-
-    function render() {
-      shell.innerHTML = "";
-      const header = el("div", { class: "widget-header" });
-      header.innerHTML = `<div><span class="badge badge-indigo">U8</span> <strong>Live Coordinate Plane & Slope-Triangle Explorer</strong></div>`;
-      const pBar = el("div", { class: "preset-bar no-print" });
-      [
-        { label: "Preset 1: (-2,-1) to (2,5)", i: 0 },
-        { label: "Preset 2: Vertical (Undefined)", i: 1 },
-        { label: "Preset 3: Non-Unit Δx = 2", i: 2 }
-      ].forEach((p) => {
-        pBar.append(el("button", { class: "preset-pill" + (activePreset === p.i ? " active" : ""), type: "button", onclick: () => loadPreset(p.i) }, p.label));
-      });
-      pBar.append(el("button", {
-        class: "btn btn-sm btn-ghost",
-        type: "button",
-        html: `${pinIconSvg()}<span>Pin</span>`,
-        onclick: () => options.onPin && options.onPin({ skill: "U8.S2", seed: 8801, mode: "practice", context: "Unit 8 SVG Lab" })
-      }));
-      header.append(pBar);
-      shell.append(header);
-
-      const dx = p2.x - p1.x;
-      const dy = p2.y - p1.y;
-      const isVert = dx === 0;
-      const isHoriz = dy === 0 && !isVert;
-      const mFrac = isVert ? null : new global.Engine.MathTypes.Fraction(dy, dx);
-      const bFrac = isVert ? null : global.Engine.MathTypes.Fraction.from(p1.y).sub(mFrac.mul(global.Engine.MathTypes.Fraction.from(p1.x)));
-
-      // Draw [-8, 8] plane with line + rise/run triangle
-      const size = 280, pad = 22, span = size - pad * 2;
-      const toPx = (v) => pad + ((v + 8) / 16) * span;
-      const toPy = (v) => pad + ((8 - v) / 16) * span;
-
-      let grid = "";
-      for (let v = -8; v <= 8; v++) {
-        const px = toPx(v), py = toPy(v), isAxis = v === 0;
-        grid += `<line x1="${px}" y1="${pad}" x2="${px}" y2="${size - pad}" stroke="${isAxis ? "var(--svg-axis)" : "var(--svg-grid)"}" stroke-width="${isAxis ? 1.8 : 0.7}"/>`;
-        grid += `<line x1="${pad}" y1="${py}" x2="${size - pad}" y2="${py}" stroke="${isAxis ? "var(--svg-axis)" : "var(--svg-grid)"}" stroke-width="${isAxis ? 1.8 : 0.7}"/>`;
-      }
-
-      let lineSvg = "";
-      if (isVert) {
-        lineSvg = `<line x1="${toPx(p1.x)}" y1="${pad}" x2="${toPx(p1.x)}" y2="${size - pad}" stroke="var(--accent-crimson)" stroke-width="2.5"/>`;
-      } else {
-        const yL = mFrac.toDecimal() * -8 + bFrac.toDecimal();
-        const yR = mFrac.toDecimal() * 8 + bFrac.toDecimal();
-        lineSvg = `<line x1="${toPx(-8)}" y1="${toPy(yL)}" x2="${toPx(8)}" y2="${toPy(yR)}" stroke="var(--accent-teal)" stroke-width="2.5"/>
-          <line x1="${toPx(p1.x)}" y1="${toPy(p1.y)}" x2="${toPx(p2.x)}" y2="${toPy(p1.y)}" stroke="var(--accent-indigo)" stroke-width="2" stroke-dasharray="4 3"/>
-          <line x1="${toPx(p2.x)}" y1="${toPy(p1.y)}" x2="${toPx(p2.x)}" y2="${toPy(p2.y)}" stroke="var(--accent-amber)" stroke-width="2" stroke-dasharray="4 3"/>`;
-      }
-
-      const stage = el("div", { class: "widget-stage" });
-      stage.innerHTML = `<div class="grid-2" style="align-items:center;">
-        <svg viewBox="0 0 ${size} ${size}" role="img" aria-label="Live Coordinate Plane and Slope Triangle">
-          <rect width="${size}" height="${size}" fill="var(--bg-card)"/>
-          ${grid}
-          ${lineSvg}
-          <circle cx="${toPx(p1.x)}" cy="${toPy(p1.y)}" r="6" fill="var(--accent-indigo)"/>
-          <circle cx="${toPx(p2.x)}" cy="${toPy(p2.y)}" r="6" fill="var(--accent-amber)"/>
-        </svg>
-        <div>
-          <div class="u8-slope" style="margin-bottom:0.65rem;"></div>
-          <div class="u8-eq" style="margin-bottom:0.65rem;"></div>
-          <div class="no-print" style="display:flex; gap:0.35rem; flex-wrap:wrap; margin-bottom:0.6rem;">
-            <button id="u8-p1-x" class="btn btn-sm" type="button">Move P₁ x (${p1.x})</button>
-            <button id="u8-p2-y" class="btn btn-sm" type="button">Move P₂ y (${p2.y})</button>
-            <button id="u8-dx" class="btn btn-sm" type="button">Table Δx = ${tableDx}</button>
-          </div>
-          <div id="u8-table" class="tabular" style="font-size:0.85rem;"></div>
-        </div>
-      </div>`;
-
-      const slopeTex = isVert
-        ? `m = \\frac{${p2.y} - (${p1.y})}{${p2.x} - (${p1.x})} = \\frac{${dy}}{0} = \\text{Undefined}`
-        : `m = \\frac{${p2.y} - (${p1.y})}{${p2.x} - (${p1.x})} = \\frac{${dy}}{${dx}} = ${mFrac.toLatex()}`;
-      const eqTex = isVert
-        ? `x = ${p1.x}`
-        : isHoriz
-        ? `y = ${p1.y}`
-        : `y = ${new global.Engine.MathTypes.LinearExpr(new Map([["x", mFrac]]), bFrac).toLatex()}`;
-
-      renderMath(stage.querySelector(".u8-slope"), slopeTex, false);
-      renderMath(stage.querySelector(".u8-eq"), eqTex, false);
-
-      if (!isVert) {
-        const xs = [0, tableDx, 2 * tableDx, 3 * tableDx];
-        const rows = xs.map((x) => {
-          const y = mFrac.mul(global.Engine.MathTypes.Fraction.from(x)).add(bFrac);
-          return `(${x}, ${y.toCanonical()})`;
-        }).join(" &nbsp;|&nbsp; ");
-        stage.querySelector("#u8-table").innerHTML = `<strong>Linked Table (Δx = ${tableDx}):</strong> ${rows}`;
-      } else {
-        stage.querySelector("#u8-table").innerHTML = `<strong>Vertical Line:</strong> x is always ${p1.x} (slope is Undefined).`;
-      }
-
-      stage.querySelector("#u8-p1-x").addEventListener("click", () => { p1.x = p1.x >= 4 ? -4 : p1.x + 1; activePreset = -1; render(); });
-      stage.querySelector("#u8-p2-y").addEventListener("click", () => { p2.y = p2.y >= 6 ? -4 : p2.y + 1; activePreset = -1; render(); });
-      stage.querySelector("#u8-dx").addEventListener("click", () => { tableDx = tableDx === 3 ? 1 : tableDx + 1; render(); });
-
-      shell.append(stage, el("div", { class: "widget-prompt-strip", "aria-live": "polite" }, `P₁(${p1.x}, ${p1.y}) to P₂(${p2.x}, ${p2.y}) — rise Δy = ${dy}, run Δx = ${dx}.`));
-    }
-
-    loadPreset(0);
-    container.append(shell);
-    return { loadPreset, reset: () => loadPreset(activePreset), undo: () => {}, destroy: () => { container.innerHTML = ""; } };
-  }
-
-  // =========================================================================
-  // 12. UNIT 9 SVG LAB: Formula-Slot Geometry Proof & Outlier Balance Beam
-  // =========================================================================
-
-  function createUnit9Widget(container, options = {}) {
-    let tab = "pyth"; // "pyth" | "circle" | "beam"
-    let activePreset = 0;
-    let missingLeg = true;
-    let giveDiam = true;
-    let outlierVal = 98;
-    let sortedView = false;
-
-    const shell = el("section", { class: "widget-shell" });
-
-    function loadPreset(idx) {
-      activePreset = idx;
-      if (idx === 0) {
-        tab = "pyth"; missingLeg = true;
-      } else if (idx === 1) {
-        tab = "circle"; giveDiam = true;
-      } else {
-        tab = "beam"; outlierVal = 98; sortedView = false;
-      }
-      render();
-    }
-
-    function render() {
-      shell.innerHTML = "";
-      const header = el("div", { class: "widget-header" });
-      header.innerHTML = `<div><span class="badge badge-indigo">U9</span> <strong>Formula-Slot Geometry Proof & Outlier Balance Beam</strong></div>`;
-      const pBar = el("div", { class: "preset-bar no-print" });
-      [
-        { label: "Preset 1: 5-?-13 Missing Leg", i: 0 },
-        { label: "Preset 2: Circle d = 10", i: 1 },
-        { label: "Preset 3: Outlier Balance Beam", i: 2 }
-      ].forEach((p) => {
-        pBar.append(el("button", { class: "preset-pill" + (activePreset === p.i ? " active" : ""), type: "button", onclick: () => loadPreset(p.i) }, p.label));
-      });
-      pBar.append(el("button", {
-        class: "btn btn-sm btn-ghost",
-        type: "button",
-        html: `${pinIconSvg()}<span>Pin</span>`,
-        onclick: () => options.onPin && options.onPin({ skill: tab === "pyth" ? "U9.S4" : tab === "circle" ? "U9.S2" : "U9.S5", seed: 9901, mode: "practice", context: "Unit 9 SVG Lab" })
-      }));
-      header.append(pBar);
-      shell.append(header);
-
-      const stage = el("div", { class: "widget-stage" });
-
-      if (tab === "pyth") {
-        stage.innerHTML = `<svg viewBox="0 0 700 190" role="img" aria-label="Right Triangle Hypotenuse Slot Proof">
-          <polygon points="150,155 370,155 150,45" fill="var(--tint-teal)" stroke="var(--svg-axis)" stroke-width="2.2"/>
-          <rect x="150" y="139" width="16" height="16" fill="none" stroke="var(--accent-crimson)" stroke-width="2"/>
-          <line x1="168" y1="138" x2="250" y2="104" stroke="var(--accent-crimson)" stroke-width="2" stroke-dasharray="4 3"/>
-          <text x="128" y="105" text-anchor="end" font-size="14" font-weight="700" fill="var(--text-primary)">a = 5</text>
-          <text x="260" y="176" text-anchor="middle" font-size="14" font-weight="700" fill="var(--accent-indigo)">${missingLeg ? "b = ?" : "b = 12"}</text>
-          <text x="285" y="90" font-size="14" font-weight="700" fill="var(--accent-crimson)">${missingLeg ? "c = 13 (Hypotenuse)" : "c = ? (Hypotenuse)"}</text>
-          <text x="450" y="75" font-size="13" font-weight="700" fill="var(--accent-crimson)">90° corner always points</text>
-          <text x="450" y="95" font-size="13" font-weight="700" fill="var(--accent-crimson)">straight at hypotenuse c!</text>
-        </svg>`;
-        const btn = el("button", { class: "btn btn-sm no-print", type: "button", style: "margin-top:0.6rem;", onclick: () => { missingLeg = !missingLeg; render(); } }, missingLeg ? "Switch to Find Hypotenuse" : "Switch to Missing-Leg Mode");
-        const strip = el("div", { class: "widget-prompt-strip", "aria-live": "polite" });
-        strip.innerHTML = `<span class="u9-p"></span>`;
-        renderMath(strip.querySelector(".u9-p"), missingLeg ? "5^{2} + b^{2} = 13^{2} \\implies b^{2} = 169 - 25 = 144 \\implies b = 12" : "5^{2} + 12^{2} = c^{2} \\implies c^{2} = 169 \\implies c = 13", false);
-        shell.append(stage, btn, strip);
-      } else if (tab === "circle") {
-        stage.innerHTML = `<svg viewBox="0 0 700 180" role="img" aria-label="Circle Diameter vs Radius Slot Highlighter">
-          <circle cx="200" cy="90" r="68" fill="var(--tint-indigo)" stroke="var(--accent-indigo)" stroke-width="2.2"/>
-          ${giveDiam
-            ? `<line x1="132" y1="90" x2="268" y2="90" stroke="var(--accent-crimson)" stroke-width="3"/>
-               <text x="200" y="80" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-crimson)">d = 10 → r = 5 + 5</text>`
-            : `<line x1="200" y1="90" x2="268" y2="90" stroke="var(--accent-teal)" stroke-width="3"/>
-               <text x="234" y="80" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-teal)">r = 5</text>`
+      renderMicroLabFrame(shell, {
+        id: "U4.M1",
+        skill: "U4.S1",
+        seed: 4100 + mIdx,
+        title: "Balance Scale",
+        goal: "Get a single x-block alone on the left pan without ever tipping the scale.",
+        missionCount: MISSIONS.length,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: solved ? 2 : (history.length ? 1 : 0),
+        totalSteps: 2,
+        missionComplete: solved,
+        stepText: nextStepText,
+        takeawayLatex: `${fmtSide(st.lx, st.lc)} = ${fmtSide(st.rx, st.rc)}`,
+        takeawayText: msg,
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onUndo: undo,
+        canUndo: history.length > 0,
+        onReset: () => loadM(mIdx),
+        buildStage: (stage) => {
+          const w = 440, h = 155;
+          function panItems(cx, xCount, cCount) {
+            let out = "";
+            for (let i = 0; i < xCount; i++) {
+              const bx = cx - 64 + i * 32;
+              out += `<rect x="${bx}" y="48" width="26" height="28" rx="4" fill="var(--accent-indigo)"/>
+                      <text x="${bx + 13}" y="66" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">x</text>`;
+            }
+            for (let i = 0; i < cCount; i++) {
+              const col = i % 6, row = Math.floor(i / 6);
+              const bx = cx - 64 + col * 20;
+              const by = 22 - row * 20;
+              out += `<circle cx="${bx + 8}" cy="${by + 12}" r="8" fill="var(--accent-teal)"/>
+                      <text x="${bx + 8}" y="${by + 16}" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">1</text>`;
+            }
+            return out;
           }
-          <circle cx="200" cy="90" r="4" fill="var(--svg-axis)"/>
-          <text x="340" y="80" font-size="14" font-weight="700" fill="var(--text-primary)">Exact Area: A = π(5)² = 25π</text>
-          <text x="340" y="106" font-size="13" fill="var(--text-muted)">Trap avoided: d²π = 100π is 4× too big!</text>
-        </svg>`;
-        const btn = el("button", { class: "btn btn-sm no-print", type: "button", style: "margin-top:0.6rem;", onclick: () => { giveDiam = !giveDiam; render(); } }, giveDiam ? "Show Radius (r = 5)" : "Show Given Diameter (d = 10)");
-        shell.append(stage, btn, el("div", { class: "widget-prompt-strip", "aria-live": "polite" }, "Always halve diameter d to find radius r before plugging into A = πr²."));
-      } else {
-        const raw = [76, 82, 85, 77, outlierVal];
-        const sorted = raw.slice().sort((a, b) => a - b);
-        const mean = raw.reduce((s, v) => s + v, 0) / raw.length;
-        const median = sorted[2];
-        const toX = (v) => 40 + (v / 100) * 620;
-        stage.innerHTML = `<svg viewBox="0 0 700 150" role="img" aria-label="Mean and Median Outlier Balance Beam">
-          <line x1="40" y1="88" x2="660" y2="88" stroke="var(--svg-axis)" stroke-width="3"/>
-          <polygon points="${toX(mean)},88 ${toX(mean) - 10},114 ${toX(mean) + 10},114" fill="var(--accent-amber)"/>
-          <text x="${toX(mean)}" y="132" text-anchor="middle" font-size="11" font-weight="700" fill="var(--accent-amber)" class="tabular">Mean = ${mean.toFixed(1)}</text>
-          <line x1="${toX(median)}" y1="40" x2="${toX(median)}" y2="88" stroke="var(--accent-indigo)" stroke-width="2.5"/>
-          <text x="${toX(median)}" y="32" text-anchor="middle" font-size="11" font-weight="700" fill="var(--accent-indigo)" class="tabular">Median = ${median}</text>
-          ${raw.map((v, i) => `<circle cx="${toX(v)}" cy="78" r="7" fill="${i === 4 ? "var(--accent-crimson)" : "var(--accent-teal)"}"/>`).join("")}
-        </svg>`;
-        const sl = el("input", { type: "range", min: "10", max: "100", value: String(outlierVal), "aria-label": "Outlier score" });
-        sl.addEventListener("input", () => { outlierVal = Number(sl.value); render(); });
-        const ctrl = el("div", { class: "no-print", style: "margin-top:0.65rem; display:flex; gap:0.75rem; align-items:center; flex-wrap:wrap;" });
-        ctrl.append(
-          el("strong", { class: "tabular" }, `5th Score (Outlier): ${outlierVal}`),
-          sl,
-          el("button", { class: "btn btn-sm", type: "button", onclick: () => { sortedView = !sortedView; render(); } }, sortedView ? "Show Raw Unsorted List" : "Sort Data")
-        );
-        const disp = sortedView ? sorted.join(", ") : raw.join(", ");
-        shell.append(stage, ctrl, el("div", { class: "widget-prompt-strip tabular", "aria-live": "polite" }, `Data (${sortedView ? "Sorted" : "Unsorted"}): {${disp}} — Drag the outlier down to 20 and watch the Mean drop while Median stays anchored!`));
-      }
+          const svg = `<svg viewBox="0 0 ${w} ${h}" width="100%" style="max-width:440px;">
+            <rect width="${w}" height="${h}" fill="var(--svg-bg)"/>
+            <polygon points="${w / 2 - 18},142 ${w / 2 + 18},142 ${w / 2},92" fill="var(--svg-axis)"/>
+            <g transform="rotate(${angle} ${w / 2} 92)" style="transition:transform 0.35s ease;">
+              <line x1="50" y1="92" x2="${w - 50}" y2="92" stroke="var(--svg-axis)" stroke-width="5" stroke-linecap="round"/>
+              <rect x="44" y="78" width="136" height="8" rx="3" fill="var(--border-strong)"/>
+              <rect x="${w - 180}" y="78" width="136" height="8" rx="3" fill="var(--border-strong)"/>
+              ${panItems(112, st.lx, st.lc)}
+              ${panItems(w - 112, st.rx, st.rc)}
+            </g>
+            <text x="${w / 2}" y="138" text-anchor="middle" font-size="11" font-weight="700" fill="${tilted ? "var(--accent-crimson)" : "var(--accent-teal)"}">${tilted ? "TILTED!" : "="}</text>
+          </svg>`;
+          stage.innerHTML = svg;
+        },
+        buildControls: (ctrl) => {
+          if (!solved) {
+            if (st.rx > 0) {
+              ctrl.append(el("button", {
+                type: "button", class: "move-chip", "data-next-action": "true",
+                onclick: () => applyMove(-st.rx, 0, 0, `Took ${st.rx} x-block from both sides`)
+              }, `Take ${st.rx} x from both sides`));
+            }
+            if (st.lc > 0) {
+              ctrl.append(el("button", {
+                type: "button", class: "move-chip", "data-next-action": st.rx === 0 ? "true" : null,
+                onclick: () => applyMove(0, -st.lc, 0, `Took ${st.lc} away from both sides`)
+              }, `Take ${st.lc} away from both sides`));
+            }
+            if (st.rx === 0 && st.lc === 0 && st.lx > 1 && st.rc % st.lx === 0) {
+              ctrl.append(el("button", {
+                type: "button", class: "move-chip", "data-next-action": "true",
+                onclick: () => applyMove(0, 0, st.lx, `Split both sides by ${st.lx}`)
+              }, `Split both sides by ${st.lx}`));
+            }
+            ctrl.append(el("button", {
+              type: "button", class: "btn btn-sm btn-ghost",
+              onclick: () => {
+                tilted = true;
+                msg = "Scale tipped! Removing from only ONE side breaks the equals sign. Always do the same move to BOTH sides.";
+                tone = "crimson";
+                render();
+              }
+            }, "Try Only One Side"));
+          }
+        }
+      });
     }
-
-    loadPreset(0);
+    const cleanKey = attachCtrlZ(shell, undo);
+    loadM(0);
     container.append(shell);
-    return { loadPreset, reset: () => loadPreset(activePreset), undo: () => {}, destroy: () => { container.innerHTML = ""; } };
+    return {
+      loadMission: loadM,
+      toggleExplore: () => {},
+      reset: () => loadM(mIdx),
+      undo,
+      destroy: () => { cleanKey(); container.innerHTML = ""; }
+    };
   }
 
-  // Register All 10 Unit SVG Labs (U0–U9)
-  registry.set("U0", createUnit0Widget);
-  registry.set("U1", createUnit1Widget);
-  registry.set("U2", createUnit2Widget);
-  registry.set("U3", createUnit3Widget);
-  registry.set("U4", createUnit4Widget);
-  registry.set("U5", createUnit5Widget);
-  registry.set("U6", createUnit6Widget);
-  registry.set("U7", createUnit7Widget);
-  registry.set("U8", createUnit8Widget);
-  registry.set("U9", createUnit9Widget);
+  // U4.M2 — Step-by-Step Equation Lab (U4.S2, U4.S4, U4.S5)
+  function createU4M2(container, options = {}) {
+    const Fr = global.Engine.MathTypes.Fraction;
+    const f = (n, d = 1) => new Fr(n, d);
+
+    const MISSIONS = [
+      {
+        kind: "linear",
+        title: "Two-step equation",
+        init: { lx: f(3), lc: f(-7), rx: f(0), rc: f(14) },
+        goal: "Undo subtraction first, then undo multiplication to get x alone."
+      },
+      {
+        kind: "fraction",
+        title: "Clear fractions first",
+        init: { lx: f(2, 3), lc: f(-4), rx: f(1, 2), rc: f(1) },
+        lcm: 6,
+        goal: "Multiply EVERY term (even the plain whole numbers!) by 6 to clear both fractions in one move."
+      },
+      {
+        kind: "literal",
+        title: "Solve for y (with number twin)",
+        step: 0,
+        goal: "Solve 2x + 3y = 12 for y using the exact same two moves as its number twin."
+      }
+    ];
+
+    let mIdx = typeof options.initialMission === "number" ? options.initialMission : 0;
+    let st = null;
+    let litStep = 0;
+    let history = [];
+    let badMoves = 0;
+    let showHint = false;
+    let clearedFractions = false;
+    let exploreOpen = false;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function fLatex(fr, isFirst, withX) {
+      if (fr.n === 0) return "";
+      const neg = fr.n < 0;
+      const sign = neg ? "-" : (isFirst ? "" : "+");
+      const absN = Math.abs(fr.n);
+      let mag = fr.d === 1 ? String(absN) : `\\frac{${absN}}{${fr.d}}`;
+      if (withX && fr.d === 1 && absN === 1) mag = "";
+      return `${sign}${mag}${withX ? "x" : ""}`;
+    }
+    function sideLatex(xFr, cFr) {
+      const a = fLatex(xFr, true, true);
+      const b = fLatex(cFr, !a, false);
+      return (a + (a && b ? " " : "") + b) || "0";
+    }
+    function isSolved(s) {
+      return (s.lx.n === 1 && s.lx.d === 1 && s.lc.n === 0 && s.rx.n === 0) ||
+             (s.rx.n === 1 && s.rx.d === 1 && s.rc.n === 0 && s.lx.n === 0);
+    }
+    function complexity(s) {
+      const denoms = (s.lx.d > 1 ? 3 : 0) + (s.lc.d > 1 ? 3 : 0) + (s.rx.d > 1 ? 3 : 0) + (s.rc.d > 1 ? 3 : 0);
+      const terms = (s.lx.n !== 0 ? 1 : 0) + (s.lc.n !== 0 ? 1 : 0) + (s.rx.n !== 0 ? 1 : 0) + (s.rc.n !== 0 ? 1 : 0);
+      const coeffPen = (Math.abs(s.lx.n) > 1 || Math.abs(s.rx.n) > 1) ? 1 : 0;
+      return denoms + terms + coeffPen;
+    }
+    function cloneSt(s) {
+      return { lx: f(s.lx.n, s.lx.d), lc: f(s.lc.n, s.lc.d), rx: f(s.rx.n, s.rx.d), rc: f(s.rc.n, s.rc.d) };
+    }
+    function loadM(i) {
+      mIdx = Math.max(0, Math.min(MISSIONS.length - 1, i));
+      const m = MISSIONS[mIdx];
+      history = [];
+      badMoves = 0;
+      showHint = false;
+      clearedFractions = false;
+      if (m.kind === "literal") {
+        litStep = 0;
+        st = null;
+        msg = "Watch both equations side by side. First move: get the 3y term alone.";
+      } else {
+        st = cloneSt(m.init);
+        msg = m.kind === "fraction"
+          ? "Notice the Amber brackets on −4 and +1 — multiplying by 6 hits EVERY term, not just the fractions."
+          : "Pick a move chip below to apply to BOTH sides of the equals sign.";
+      }
+      tone = m.kind === "fraction" ? "amber" : "";
+      render();
+    }
+    function undo() {
+      if (!history.length) return;
+      const prev = history.pop();
+      if (MISSIONS[mIdx].kind === "literal") litStep = prev;
+      else st = prev;
+      badMoves = 0;
+      showHint = false;
+      msg = "Undid last move.";
+      tone = "";
+      render();
+    }
+    function applyAlgebraMove(op, val, isX, label) {
+      history.push(cloneSt(st));
+      const before = complexity(st);
+      const v = val instanceof Fr ? val : f(val);
+      if (op === "add") {
+        if (isX) { st.lx = st.lx.add(v); st.rx = st.rx.add(v); }
+        else { st.lc = st.lc.add(v); st.rc = st.rc.add(v); }
+      } else if (op === "mul") {
+        st.lx = st.lx.mul(v); st.lc = st.lc.mul(v); st.rx = st.rx.mul(v); st.rc = st.rc.mul(v);
+        if (MISSIONS[mIdx].kind === "fraction" && v.n === MISSIONS[mIdx].lcm && v.d === 1) clearedFractions = true;
+      } else if (op === "div") {
+        if (v.n === 0) return;
+        st.lx = st.lx.div(v); st.lc = st.lc.div(v); st.rx = st.rx.div(v); st.rc = st.rc.div(v);
+      }
+      const after = complexity(st);
+      if (isSolved(st)) {
+        badMoves = 0;
+        showHint = false;
+        msg = `Solved! Every move kept both sides balanced.`;
+        tone = "teal";
+      } else if (after >= before) {
+        badMoves++;
+        if (badMoves >= 2) {
+          msg = "That move was legal, but x is still buried — click Undo or Show a Hint.";
+          tone = "amber";
+        } else {
+          msg = `${label} was legal (both sides stayed equal), though it didn't make x simpler yet.`;
+          tone = "amber";
+        }
+      } else {
+        badMoves = 0;
+        showHint = false;
+        msg = `${label} — closer to getting x alone!`;
+        tone = "teal";
+      }
+      render();
+    }
+
+    function getSuggestedChips() {
+      const chips = [];
+      const m = MISSIONS[mIdx];
+      if (m.kind === "fraction" && (st.lx.d > 1 || st.rx.d > 1)) {
+        chips.push({ label: `Multiply Everything by ${m.lcm}`, best: true, run: () => applyAlgebraMove("mul", m.lcm, false, `Multiplied every term by ${m.lcm}`) });
+        chips.push({ label: "Add 4 to both sides", best: false, run: () => applyAlgebraMove("add", 4, false, "Added 4 to both sides") });
+        chips.push({ label: "Subtract 1 from both sides", best: false, run: () => applyAlgebraMove("add", -1, false, "Subtracted 1 from both sides") });
+        return chips;
+      }
+      // Standard linear
+      if (st.rx.n !== 0) {
+        const opp = f(-st.rx.n, st.rx.d);
+        const lbl = opp.n < 0 ? `Subtract ${Math.abs(opp.n) === 1 && opp.d === 1 ? "" : opp.abs().toString()}x` : `Add ${opp.toString()}x`;
+        chips.push({ label: lbl, best: true, run: () => applyAlgebraMove("add", opp, true, lbl) });
+      }
+      if (st.lc.n !== 0) {
+        const opp = f(-st.lc.n, st.lc.d);
+        const lbl = opp.n > 0 ? `Add ${opp.toString()} to both sides` : `Subtract ${Math.abs(opp.n)} from both sides`;
+        chips.push({ label: lbl, best: st.rx.n === 0, run: () => applyAlgebraMove("add", opp, false, lbl) });
+      }
+      if (st.lx.n !== 0 && !(st.lx.n === 1 && st.lx.d === 1)) {
+        const lbl = `Divide both sides by ${st.lx.toString()}`;
+        chips.push({ label: lbl, best: st.rx.n === 0 && st.lc.n === 0, run: () => applyAlgebraMove("div", st.lx, false, lbl) });
+      }
+      // Add 1-2 legal-but-unhelpful decoys so student practices choosing
+      if (chips.length < 3) {
+        chips.push({ label: "Add 3 to both sides", best: false, run: () => applyAlgebraMove("add", 3, false, "Added 3 to both sides") });
+      }
+      if (chips.length < 4) {
+        chips.push({ label: "Multiply both sides by 2", best: false, run: () => applyAlgebraMove("mul", 2, false, "Multiplied both sides by 2") });
+      }
+      return chips;
+    }
+
+    function render() {
+      const m = MISSIONS[mIdx];
+      const isLit = m.kind === "literal";
+      const solved = isLit ? litStep === 2 : isSolved(st);
+      const eqLatex = isLit
+        ? (litStep === 0 ? "2x + 3y = 12" : (litStep === 1 ? "3y = 12 - 2x" : "y = 4 - \\frac{2}{3}x"))
+        : `${sideLatex(st.lx, st.lc)} = ${sideLatex(st.rx, st.rc)}`;
+
+      renderMicroLabFrame(shell, {
+        id: "U4.M2",
+        skill: mIdx === 1 ? "U4.S4" : (mIdx === 2 ? "U4.S5" : "U4.S2"),
+        seed: 4200 + mIdx,
+        title: "Step-by-Step Equation Lab",
+        goal: m.goal,
+        missionCount: MISSIONS.length,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: solved ? 2 : (history.length ? 1 : 0),
+        totalSteps: 2,
+        missionComplete: solved,
+        stepText: solved
+          ? "Equation solved! Try another mission or test your own move below."
+          : (isLit
+            ? (litStep === 0 ? "Move the x-term away from 3y (just like subtracting 6 in the number twin)." : "Divide every term by 3 to isolate y.")
+            : "Click a Move Chip below — every move is applied honestly to BOTH sides."),
+        takeawayLatex: eqLatex,
+        takeawayText: msg,
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onUndo: undo,
+        canUndo: history.length > 0,
+        onReset: () => loadM(mIdx),
+        exploreOpen,
+        exploreLabel: "Type My Own Move",
+        onToggleExplore: () => { exploreOpen = !exploreOpen; render(); },
+        buildStage: (stage) => {
+          if (isLit) {
+            const pair = el("div", { class: "contrast-grid", style: "width:100%; max-width:520px;" });
+            const left = el("div", { class: "prompt-box", style: "text-align:center;" });
+            const right = el("div", { class: "prompt-box", style: "text-align:center;" });
+            left.innerHTML = `<div class="badge badge-teal" style="margin-bottom:0.4rem;">Number Twin (x = 3)</div>`;
+            right.innerHTML = `<div class="badge badge-indigo" style="margin-bottom:0.4rem;">Letter Equation</div>`;
+            const twinSteps = ["6 + 3y = 12", "3y = 12 - 6 = 6", "y = \\frac{6}{3} = 2"];
+            const litSteps = ["2x + 3y = 12", "3y = 12 - 2x", "y = \\frac{12 - 2x}{3} = 4 - \\frac{2}{3}x"];
+            for (let k = 0; k <= litStep; k++) {
+              const lLine = el("div", { style: "margin:0.35rem 0;" });
+              const rLine = el("div", { style: "margin:0.35rem 0;" });
+              renderMath(lLine, twinSteps[k], false);
+              renderMath(rLine, litSteps[k], false);
+              left.append(lLine);
+              right.append(rLine);
+            }
+            pair.append(left, right);
+            stage.append(pair);
+            return;
+          }
+          const eqWrap = el("div", { style: "display:flex; flex-direction:column; align-items:center; gap:0.5rem; width:100%;" });
+          const row = el("div", { style: "display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:0.8rem; width:100%; max-width:460px; font-size:1.35rem;" });
+          const lEl = el("div", { style: "text-align:right;" });
+          const eqEl = el("div", { style: "border-left:2px dashed var(--accent-indigo); border-right:2px dashed var(--accent-indigo); padding:0.2rem 0.65rem; font-weight:800; color:var(--accent-indigo);" }, "=");
+          const rEl = el("div", { style: "text-align:left;" });
+          renderMath(lEl, sideLatex(st.lx, st.lc), false);
+          renderMath(rEl, sideLatex(st.rx, st.rc), false);
+          row.append(lEl, eqEl, rEl);
+          eqWrap.append(row);
+
+          if (m.kind === "fraction" && !clearedFractions && (st.lx.d > 1 || st.rx.d > 1)) {
+            const callout = el("div", {
+              style: "display:flex; gap:0.75rem; flex-wrap:wrap; justify-content:center; margin-top:0.25rem;"
+            });
+            callout.append(
+              el("span", { class: "badge badge-amber" }, "×6 also hits −4 → −24"),
+              el("span", { class: "badge badge-amber" }, "×6 also hits +1 → +6")
+            );
+            eqWrap.append(callout);
+          }
+          stage.append(eqWrap);
+        },
+        buildControls: (ctrl) => {
+          if (solved) return;
+          if (isLit) {
+            if (litStep === 0) {
+              ctrl.append(el("button", {
+                type: "button", class: "move-chip", "data-next-action": "true",
+                onclick: () => { history.push(litStep); litStep = 1; msg = "Subtracted 2x from both sides — exact same move as subtracting 6!"; tone = "teal"; render(); }
+              }, "Subtract 2x from both sides"));
+            } else if (litStep === 1) {
+              ctrl.append(el("button", {
+                type: "button", class: "move-chip", "data-next-action": "true",
+                onclick: () => { history.push(litStep); litStep = 2; msg = "Divided every term by 3 — y is alone!"; tone = "teal"; render(); }
+              }, "Divide both sides by 3"));
+            }
+            return;
+          }
+          const chips = getSuggestedChips();
+          chips.forEach((ch) => {
+            ctrl.append(el("button", {
+              type: "button",
+              class: "move-chip",
+              "data-next-action": (ch.best && (showHint || history.length === 0)) ? "true" : null,
+              onclick: ch.run
+            }, ch.label));
+          });
+          if (badMoves >= 2 && !showHint) {
+            ctrl.append(el("button", {
+              type: "button", class: "btn btn-sm btn-primary",
+              onclick: () => { showHint = true; msg = "Hint highlighted! Click the pulsing Move Chip to simplify x directly."; tone = "teal"; render(); }
+            }, "Show a Hint"));
+          }
+        },
+        buildExplore: (ex) => {
+          if (isLit) {
+            ex.append(el("span", { class: "muted" }, "Switch to Mission 1 or 2 to type custom algebraic moves like +7, -4, *6, or /3."));
+            return;
+          }
+          const inp = el("input", { class: "math-input", type: "text", placeholder: "e.g. +7, -2x, *6, /3", style: "width:180px;", "aria-label": "Custom move" });
+          const go = el("button", {
+            type: "button", class: "btn btn-sm btn-primary",
+            onclick: () => {
+              const raw = inp.value.trim().replace(/\s+/g, "");
+              const mMove = raw.match(/^([+\-*/])(\d+)(x?)$/i);
+              if (!mMove) { msg = "Try a move like +7, -2x, *6, or /3."; tone = "amber"; render(); return; }
+              const [, opSym, numStr, xFlag] = mMove;
+              const num = parseInt(numStr, 10);
+              if (opSym === "+") applyAlgebraMove("add", num, Boolean(xFlag), `Added ${num}${xFlag}`);
+              else if (opSym === "-") applyAlgebraMove("add", -num, Boolean(xFlag), `Subtracted ${num}${xFlag}`);
+              else if (opSym === "*") applyAlgebraMove("mul", num, false, `Multiplied by ${num}`);
+              else if (opSym === "/" && num !== 0) applyAlgebraMove("div", num, false, `Divided by ${num}`);
+            }
+          }, "Apply to Both Sides");
+          ex.append(el("span", { class: "muted" }, "Custom move:"), inp, go);
+        }
+      });
+    }
+    const cleanKey = attachCtrlZ(shell, undo);
+    loadM(mIdx);
+    container.append(shell);
+    return {
+      loadMission: loadM,
+      toggleExplore: (v) => { exploreOpen = typeof v === "boolean" ? v : !exploreOpen; render(); },
+      reset: () => loadM(mIdx),
+      undo,
+      destroy: () => { cleanKey(); container.innerHTML = ""; }
+    };
+  }
+
+  // U5.M1 — Why the Sign Flips (U5.S2)
+  function createU5M1(container, options = {}) {
+    let mIdx = 0;
+    let flipped = false;
+    let caseADone = false;
+    let caseBDone = false;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function loadM(i) {
+      mIdx = i;
+      flipped = false;
+      caseADone = false;
+      caseBDone = false;
+      msg = i === 0
+        ? "Watch 2 and 5 on the number line. 2 is to the left of 5 (2 < 5). Now multiply both by −1."
+        : "Compare both cases! Does a negative on the RIGHT side flip the sign, or only dividing by a NEGATIVE?";
+      tone = "";
+      render();
+    }
+
+    function render() {
+      const done = mIdx === 0 ? flipped : (caseADone && caseBDone);
+      const takeawayLatex = mIdx === 0
+        ? (flipped ? "2 < 5 \\;\\xrightarrow{\\times (-1)}\\; -2 > -5" : "2 < 5")
+        : (done ? "3x < -12 \\Rightarrow x < -4 \\quad\\text{vs.}\\quad -3x < 12 \\Rightarrow x > -4" : "3x < -12 \\quad\\text{vs.}\\quad -3x < 12");
+
+      renderMicroLabFrame(shell, {
+        id: "U5.M1",
+        skill: "U5.S2",
+        seed: 5100 + mIdx,
+        title: "Why the Sign Flips",
+        goal: "See why multiplying or dividing by a NEGATIVE flips left and right across zero — and why dividing by a POSITIVE does not.",
+        missionCount: 2,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: done ? 1 : 0,
+        totalSteps: 1,
+        missionComplete: done,
+        stepText: mIdx === 0
+          ? (flipped ? "Look! −2 is now to the RIGHT of −5, so −2 > −5. The sign had to flip!" : "Click 'Multiply Both Sides by −1' to reflect both dots across zero.")
+          : (done ? "Only Case B divided by a negative, so only Case B flipped!" : "Click both Case A and Case B buttons to compare them side by side."),
+        takeawayLatex,
+        takeawayText: msg,
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onReset: () => loadM(mIdx),
+        buildStage: (stage) => {
+          if (mIdx === 0) {
+            const w = 480, h = 115, min = -10, max = 10;
+            const toX = (v) => 30 + ((v - min) / (max - min)) * (w - 60);
+            const a = flipped ? -2 : 2;
+            const b = flipped ? -5 : 5;
+            let ticks = "";
+            for (let v = min; v <= max; v += 2) {
+              const x = toX(v);
+              ticks += `<line x1="${x}" y1="54" x2="${x}" y2="66" stroke="var(--svg-axis)" stroke-width="1.5"/>
+                        <text x="${x}" y="82" text-anchor="middle" font-size="10" fill="var(--svg-text)">${v}</text>`;
+            }
+            stage.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" style="max-width:480px;">
+              <rect width="${w}" height="${h}" fill="var(--svg-bg)"/>
+              <line x1="${toX(0)}" y1="14" x2="${toX(0)}" y2="96" stroke="var(--accent-amber)" stroke-width="2" stroke-dasharray="4 3"/>
+              <text x="${toX(0)}" y="11" text-anchor="middle" font-size="10" font-weight="700" fill="var(--accent-amber)">Mirror (0)</text>
+              <line x1="20" y1="60" x2="${w - 20}" y2="60" stroke="var(--svg-axis)" stroke-width="2"/>
+              ${ticks}
+              <g style="transform:translateX(${toX(a)}px); transition:transform 0.45s ease;">
+                <circle cx="0" cy="60" r="8" fill="var(--accent-indigo)"/>
+                <text x="0" y="42" text-anchor="middle" font-size="12" font-weight="800" fill="var(--accent-indigo)">${a}</text>
+              </g>
+              <g style="transform:translateX(${toX(b)}px); transition:transform 0.45s ease;">
+                <circle cx="0" cy="60" r="8" fill="var(--accent-teal)"/>
+                <text x="0" y="42" text-anchor="middle" font-size="12" font-weight="800" fill="var(--accent-teal)">${b}</text>
+              </g>
+            </svg>`;
+          } else {
+            const grid = el("div", { class: "contrast-grid", style: "width:100%; max-width:520px;" });
+            const ca = el("div", { class: "prompt-box", style: `border-color:${caseADone ? "var(--accent-teal)" : "var(--border-subtle)"};` });
+            ca.innerHTML = `<div class="badge badge-teal" style="margin-bottom:0.4rem;">Case A: Divide by +3</div>`;
+            const a1 = el("div", { style: "margin:0.3rem 0;" });
+            renderMath(a1, "3x < -12", false);
+            ca.append(a1);
+            if (caseADone) {
+              const a2 = el("div", { style: "margin:0.3rem 0; font-weight:700; color:var(--accent-teal);" });
+              renderMath(a2, "x < -4 \\quad\\text{(No flip!)}", false);
+              ca.append(a2, el("div", { class: "muted", style: "font-size:0.84rem;" }, "Divided by positive +3. Test x = −5: 3(−5) = −15 < −12 ✓"));
+            }
+
+            const cb = el("div", { class: "prompt-box", style: `border-color:${caseBDone ? "var(--accent-crimson)" : "var(--border-subtle)"};` });
+            cb.innerHTML = `<div class="badge badge-crimson" style="margin-bottom:0.4rem;">Case B: Divide by −3</div>`;
+            const b1 = el("div", { style: "margin:0.3rem 0;" });
+            renderMath(b1, "-3x < 12", false);
+            cb.append(b1);
+            if (caseBDone) {
+              const b2 = el("div", { style: "margin:0.3rem 0; font-weight:700; color:var(--accent-crimson);" });
+              renderMath(b2, "x > -4 \\quad\\text{(Sign FLIPS!)}", false);
+              cb.append(b2, el("div", { class: "muted", style: "font-size:0.84rem;" }, "Divided by negative −3. Test x = 0: −3(0) = 0 < 12 ✓"));
+            }
+            grid.append(ca, cb);
+            stage.append(grid);
+          }
+        },
+        buildControls: (ctrl) => {
+          if (mIdx === 0) {
+            ctrl.append(el("button", {
+              type: "button", class: "btn btn-primary btn-sm", "data-next-action": !flipped ? "true" : null,
+              onclick: () => {
+                flipped = !flipped;
+                msg = flipped
+                  ? "Multiplying by −1 reflected both numbers across 0! −2 jumped to the right of −5, so < flipped to >."
+                  : "Back to 2 < 5 (2 is to the left of 5).";
+                tone = flipped ? "teal" : "";
+                render();
+              }
+            }, flipped ? "Multiply by −1 Again" : "Multiply Both Sides by −1"));
+          } else {
+            ctrl.append(
+              el("button", {
+                type: "button", class: "move-chip", "data-next-action": !caseADone ? "true" : null,
+                onclick: () => { caseADone = true; msg = "Case A divided by POSITIVE +3 — the negative −12 on the right does NOT flip the sign!"; tone = "teal"; render(); }
+              }, "Solve Case A (÷ +3)"),
+              el("button", {
+                type: "button", class: "move-chip", "data-next-action": (caseADone && !caseBDone) ? "true" : null,
+                onclick: () => { caseBDone = true; msg = "Case B divided by NEGATIVE −3 — that flips < to >!"; tone = "teal"; render(); }
+              }, "Solve Case B (÷ −3)")
+            );
+          }
+        }
+      });
+    }
+    loadM(0);
+    container.append(shell);
+    return {
+      loadMission: loadM,
+      toggleExplore: () => {},
+      reset: () => loadM(mIdx),
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
+  }
+
+  // U5.M2 — Overlap vs. Either (AND / OR) (U5.S4)
+  function createU5M2(container, options = {}) {
+    const MISSIONS = [
+      { targetMode: "AND", aVal: -2, aDir: "right", aClosed: false, bVal: 5, bDir: "left", bClosed: true, goal: "Build -2 < x ≤ 5: pick AND (Overlap Only) and check the open/closed dots." },
+      { targetMode: "OR", aVal: -3, aDir: "left", aClosed: false, bVal: 2, bDir: "right", bClosed: true, goal: "Build x < -3 OR x ≥ 2: pick OR (Either Track) and check the open/closed dots." }
+    ];
+    let mIdx = 0;
+    let mode = "OR"; // Intentionally start on opposite so user clicks
+    let aClosed = true;
+    let bClosed = false;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function loadM(i) {
+      mIdx = i;
+      const m = MISSIONS[i];
+      mode = m.targetMode === "AND" ? "OR" : "AND";
+      aClosed = !m.aClosed;
+      bClosed = m.bClosed;
+      msg = "Toggle AND vs OR and click the endpoint dots on Track 1 & Track 2 to match the goal.";
+      tone = "";
+      render();
+    }
+
+    function render() {
+      const m = MISSIONS[mIdx];
+      const matched = mode === m.targetMode && aClosed === m.aClosed && bClosed === m.bClosed;
+      const w = 480, h = 156, min = -8, max = 8;
+      const toX = (v) => 34 + ((v - min) / (max - min)) * (w - 68);
+
+      const ruleALatex = m.aDir === "right" ? `x ${aClosed ? "\\ge" : ">"} ${m.aVal}` : `x ${aClosed ? "\\le" : "<"} ${m.aVal}`;
+      const ruleBLatex = m.bDir === "left" ? `x ${bClosed ? "\\le" : "<"} ${m.bVal}` : `x ${bClosed ? "\\ge" : ">"} ${m.bVal}`;
+      const combLatex = mode === "AND"
+        ? (m.aDir === "right" && m.bDir === "left" ? `${m.aVal} ${aClosed ? "\\le" : "<"} x ${bClosed ? "\\le" : "<"} ${m.bVal}` : "\\text{No overlap!}")
+        : `${ruleALatex} \\text{ or } ${ruleBLatex}`;
+
+      renderMicroLabFrame(shell, {
+        id: "U5.M2",
+        skill: "U5.S4",
+        seed: 5200 + mIdx,
+        title: "Overlap vs. Either (AND / OR)",
+        goal: m.goal,
+        missionCount: MISSIONS.length,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: matched ? 2 : (mode === m.targetMode ? 1 : 0),
+        totalSteps: 2,
+        missionComplete: matched,
+        stepText: matched
+          ? "Exact match! AND keeps only the overlap; OR keeps anything on either track."
+          : (mode !== m.targetMode ? `Click '${m.targetMode === "AND" ? "AND (Overlap Only)" : "OR (Either Track)"}' first.` : "Click the endpoint circle on Track 1 to toggle Open ○ vs Closed ●."),
+        takeawayLatex: combLatex,
+        takeawayText: matched ? "Great! Open circle ○ means NOT included (< or >); Closed circle ● means INCLUDED (≤ or ≥)." : msg,
+        takeawayTone: matched ? "teal" : tone,
+        onPin: options.onPin,
+        onReset: () => loadM(mIdx),
+        buildStage: (stage) => {
+          function drawTrack(y, label, segs, dots) {
+            let s = `<text x="6" y="${y + 4}" font-size="10" font-weight="700" fill="var(--text-muted)">${label}</text>
+                     <line x1="${toX(min)}" y1="${y}" x2="${toX(max)}" y2="${y}" stroke="var(--svg-grid)" stroke-width="2"/>`;
+            segs.forEach(([x1, x2, col]) => {
+              s += `<line x1="${toX(x1)}" y1="${y}" x2="${toX(x2)}" y2="${y}" stroke="${col}" stroke-width="5" stroke-linecap="round"/>`;
+            });
+            dots.forEach((d) => {
+              const cx = toX(d.v);
+              const fill = d.closed ? d.col : "var(--svg-bg)";
+              const cls = d.clickId ? `class="ep-dot" data-ep="${d.clickId}" tabindex="0" role="button" aria-label="Toggle endpoint at ${d.v}" style="cursor:pointer;"` : "";
+              s += `<circle ${cls} cx="${cx}" cy="${y}" r="7" fill="${fill}" stroke="${d.col}" stroke-width="2.5"/>`;
+            });
+            return s;
+          }
+          const segA = m.aDir === "right" ? [[m.aVal, max, "var(--accent-indigo)"]] : [[min, m.aVal, "var(--accent-indigo)"]];
+          const segB = m.bDir === "left" ? [[min, m.bVal, "var(--accent-amber)"]] : [[m.bVal, max, "var(--accent-amber)"]];
+          let segC = [], dotsC = [];
+          if (mode === "AND") {
+            if (m.aDir === "right" && m.bDir === "left") {
+              segC = [[m.aVal, m.bVal, "var(--accent-teal)"]];
+              dotsC = [{ v: m.aVal, closed: aClosed, col: "var(--accent-teal)" }, { v: m.bVal, closed: bClosed, col: "var(--accent-teal)" }];
+            }
+          } else {
+            segC = [...segA.map(([x1, x2]) => [x1, x2, "var(--accent-teal)"]), ...segB.map(([x1, x2]) => [x1, x2, "var(--accent-teal)"])];
+            dotsC = [{ v: m.aVal, closed: aClosed, col: "var(--accent-teal)" }, { v: m.bVal, closed: bClosed, col: "var(--accent-teal)" }];
+          }
+          let ticks = "";
+          for (let v = min; v <= max; v += 2) {
+            ticks += `<text x="${toX(v)}" y="148" text-anchor="middle" font-size="10" fill="var(--svg-text)">${v}</text>`;
+          }
+          stage.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" style="max-width:480px;">
+            <rect width="${w}" height="${h}" fill="var(--svg-bg)"/>
+            ${drawTrack(30, "A", segA, [{ v: m.aVal, closed: aClosed, col: "var(--accent-indigo)", clickId: "a" }])}
+            ${drawTrack(72, "B", segB, [{ v: m.bVal, closed: bClosed, col: "var(--accent-amber)", clickId: "b" }])}
+            ${drawTrack(118, mode, segC, dotsC)}
+            ${ticks}
+          </svg>`;
+          stage.querySelectorAll(".ep-dot").forEach((dot) => {
+            const toggle = () => {
+              if (dot.dataset.ep === "a") aClosed = !aClosed;
+              else bClosed = !bClosed;
+              msg = "Toggled endpoint dot between Open ○ (not included) and Closed ● (included).";
+              tone = "";
+              render();
+            };
+            dot.addEventListener("click", toggle);
+            dot.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+          });
+        },
+        buildControls: (ctrl) => {
+          ctrl.append(
+            el("button", {
+              type: "button",
+              class: `move-chip ${mode === "AND" ? "is-selected" : ""}`,
+              "data-next-action": (m.targetMode === "AND" && mode !== "AND") ? "true" : null,
+              onclick: () => { mode = "AND"; msg = "AND keeps only the numbers that satisfy BOTH Track A and Track B."; tone = ""; render(); }
+            }, "AND (Overlap Only)"),
+            el("button", {
+              type: "button",
+              class: `move-chip ${mode === "OR" ? "is-selected" : ""}`,
+              "data-next-action": (m.targetMode === "OR" && mode !== "OR") ? "true" : null,
+              onclick: () => { mode = "OR"; msg = "OR keeps any number shaded on Track A OR Track B (or both)."; tone = ""; render(); }
+            }, "OR (Either Track)"),
+            el("button", {
+              type: "button", class: "btn btn-sm btn-ghost",
+              "data-next-action": (mode === m.targetMode && aClosed !== m.aClosed) ? "true" : null,
+              onclick: () => { aClosed = !aClosed; render(); }
+            }, `Dot at ${m.aVal}: ${aClosed ? "Closed ●" : "Open ○"}`)
+          );
+        }
+      });
+    }
+    loadM(0);
+    container.append(shell);
+    return {
+      loadMission: loadM,
+      toggleExplore: () => {},
+      reset: () => loadM(mIdx),
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
+  }
+
+  // U6.M1 — Percent Bar: Why Reverse % Tricks You (U6.S5)
+  function createU6M1(container, options = {}) {
+    let mIdx = 0;
+    let choice = null; // 'trap' | 'chunks' for M1; 0 | 1 | 2 steps for M2
+    let m2Step = 0;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function loadM(i) {
+      mIdx = i;
+      choice = null;
+      m2Step = 0;
+      msg = i === 0
+        ? "A jacket costs $60 AFTER 25% off. Try the common trap first, or use equal chunks to find the original price."
+        : "A $100 jacket gets 20% off first, then 10% sales tax. Apply each step in order.";
+      tone = "";
+      render();
+    }
+
+    function render() {
+      const done = mIdx === 0 ? choice === "chunks" : m2Step === 2;
+      const takeawayLatex = mIdx === 0
+        ? (choice === "trap"
+          ? "\\$60 + 25\\%(\\$60) = \\$75 \\;\\Rightarrow\\; 75\\%(\\text{of }\\$75) = \\$56.25 \\neq \\$60"
+          : (choice === "chunks" ? "3\\text{ chunks} = \\$60 \\Rightarrow 1\\text{ chunk} = \\$20 \\Rightarrow 4\\text{ chunks} = \\$80" : "75\\%\\text{ of Original} = \\$60"))
+        : (m2Step === 0 ? "\\$100 \\text{ starting price}" : (m2Step === 1 ? "\\$100 - 20\\% = \\$80" : "\\$80 + 10\\%(\\$80) = \\$80 + \\$8 = \\$88"));
+
+      renderMicroLabFrame(shell, {
+        id: "U6.M1",
+        skill: "U6.S5",
+        seed: 6100 + mIdx,
+        title: "Percent Bar: Why Reverse % Tricks You",
+        goal: mIdx === 0
+          ? "See why you cannot 'undo' 25% off by adding 25% back — and how equal chunks give the exact original price."
+          : "See why 20% off followed by 10% tax does NOT equal 10% off.",
+        missionCount: 2,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: mIdx === 0 ? (choice === "chunks" ? 2 : (choice === "trap" ? 1 : 0)) : m2Step,
+        totalSteps: 2,
+        missionComplete: done,
+        stepText: mIdx === 0
+          ? (choice === "chunks" ? "Verified! 25% off $80 is $20 off → $60 ✓." : "Click 'Try the Common Trap' to see it fail, then click 'Use Equal Chunks'.")
+          : (m2Step === 0 ? "Step 1: Take 20% off $100." : (m2Step === 1 ? "Step 2: Add 10% tax on the NEW $80 price." : "Final price is $88 (NOT $90), because tax was 10% of $80!")),
+        takeawayLatex,
+        takeawayText: msg,
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onReset: () => loadM(mIdx),
+        buildStage: (stage) => {
+          const w = 460, h = 110;
+          if (mIdx === 0) {
+            const chunks = [0, 1, 2, 3];
+            let rects = "";
+            chunks.forEach((k) => {
+              const x = 30 + k * 100;
+              const isOff = k === 3;
+              const fill = isOff
+                ? (choice === "chunks" ? "var(--tint-teal)" : "var(--svg-bg)")
+                : "var(--tint-indigo)";
+              const stroke = isOff ? (choice === "chunks" ? "var(--accent-teal)" : "var(--border-strong)") : "var(--accent-indigo)";
+              const valTxt = choice === "chunks" ? "$20" : (isOff ? "25% off" : "25%");
+              rects += `<rect x="${x}" y="28" width="96" height="44" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="2" ${isOff && choice !== "chunks" ? 'stroke-dasharray="5 3"' : ""}/>
+                        <text x="${x + 48}" y="55" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-text)">${valTxt}</text>`;
+            });
+            const foot = choice === "trap"
+              ? `<text x="${w / 2}" y="96" text-anchor="middle" font-size="12" font-weight="700" fill="var(--accent-crimson)">Trap check: 25% off $75 = $56.25 ≠ $60</text>`
+              : `<text x="${w / 2}" y="96" text-anchor="middle" font-size="12" font-weight="700" fill="${choice === "chunks" ? "var(--accent-teal)" : "var(--text-muted)"}">${choice === "chunks" ? "4 equal chunks × $20 = $80 original (25% off $80 = $60 ✓)" : "First 3 chunks (75%) = $60"}</text>`;
+            stage.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" style="max-width:460px;"><rect width="${w}" height="${h}" fill="var(--svg-bg)"/>${rects}${foot}</svg>`;
+          } else {
+            const pct = m2Step === 0 ? 100 : (m2Step === 1 ? 80 : 88);
+            const barW = (pct / 100) * 380;
+            stage.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" style="max-width:460px;">
+              <rect width="${w}" height="${h}" fill="var(--svg-bg)"/>
+              <rect x="40" y="30" width="380" height="40" rx="6" fill="var(--svg-bg)" stroke="var(--svg-grid)" stroke-width="2"/>
+              <rect x="40" y="30" width="${barW}" height="40" rx="6" fill="var(--tint-teal)" stroke="var(--accent-teal)" stroke-width="2"/>
+              <text x="${40 + barW / 2}" y="55" text-anchor="middle" font-size="14" font-weight="800" fill="var(--accent-teal)">$${pct}</text>
+              <text x="${w / 2}" y="94" text-anchor="middle" font-size="12" fill="var(--text-muted)">${m2Step === 0 ? "Original: $100" : (m2Step === 1 ? "After 20% off: $80" : "After 10% tax on $80 (+$8): $88")}</text>
+            </svg>`;
+          }
+        },
+        buildControls: (ctrl) => {
+          if (mIdx === 0) {
+            ctrl.append(
+              el("button", {
+                type: "button", class: "move-chip",
+                "data-next-action": choice === null ? "true" : null,
+                onclick: () => {
+                  choice = "trap";
+                  msg = "Trap! 25% of $60 is $15 → $75. Check it: 25% off $75 is $56.25, NOT $60! Percentages apply to the starting price, not the sale price.";
+                  tone = "crimson";
+                  render();
+                }
+              }, "Try the Common Trap: Add 25% of $60"),
+              el("button", {
+                type: "button", class: "move-chip",
+                "data-next-action": choice === "trap" ? "true" : null,
+                onclick: () => {
+                  choice = "chunks";
+                  msg = "Yes! $60 is 3 equal 25% chunks, so 1 chunk = $20. All 4 chunks = $80. Check: 25% off $80 = $60 ✓!";
+                  tone = "teal";
+                  render();
+                }
+              }, "Use Equal Chunks (75% → 100%)")
+            );
+          } else {
+            if (m2Step === 0) {
+              ctrl.append(el("button", {
+                type: "button", class: "btn btn-primary btn-sm", "data-next-action": "true",
+                onclick: () => { m2Step = 1; msg = "20% of $100 is $20 off → new price is $80."; tone = "teal"; render(); }
+              }, "Step 1: Take 20% Off ($100)"));
+            } else if (m2Step === 1) {
+              ctrl.append(el("button", {
+                type: "button", class: "btn btn-primary btn-sm", "data-next-action": "true",
+                onclick: () => { m2Step = 2; msg = "10% tax applies to $80 (+$8), giving $88 — NOT $90!"; tone = "teal"; render(); }
+              }, "Step 2: Add 10% Tax on $80"));
+            }
+          }
+        }
+      });
+    }
+    loadM(0);
+    container.append(shell);
+    return {
+      loadMission: loadM,
+      toggleExplore: () => {},
+      reset: () => loadM(mIdx),
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
+  }
+
+  // U6.M2 — Unit Canceler (U6.S3)
+  function createU6M2(container, options = {}) {
+    const MISSIONS = [
+      {
+        start: { top: "5 ft", bot: "1" },
+        cards: [{ top: "1 ft", bot: "12 in", wantFlipped: true }],
+        resultLatex: "5\\text{ ft} \\times \\frac{12\\text{ in}}{1\\text{ ft}} = 60\\text{ in}",
+        badUnit: "ft²"
+      },
+      {
+        start: { top: "60 mi", bot: "1 hr" },
+        cards: [
+          { top: "1 mi", bot: "5280 ft", wantFlipped: true },
+          { top: "3600 sec", bot: "1 hr", wantFlipped: true }
+        ],
+        resultLatex: "\\frac{60\\text{ mi}}{1\\text{ hr}} \\times \\frac{5280\\text{ ft}}{1\\text{ mi}} \\times \\frac{1\\text{ hr}}{3600\\text{ sec}} = 88\\text{ ft/sec}",
+        badUnit: "mi² or hr²"
+      }
+    ];
+    let mIdx = 0;
+    let flipped = [];
+    let canceled = false;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function loadM(i) {
+      mIdx = i;
+      flipped = MISSIONS[i].cards.map(() => false);
+      canceled = false;
+      msg = "Flip any conversion card so the unit you want to get rid of sits on the OPPOSITE level (top vs. bottom), then click Cancel Units.";
+      tone = "";
+      render();
+    }
+
+    function render() {
+      const m = MISSIONS[mIdx];
+      const allAligned = m.cards.every((c, idx) => flipped[idx] === c.wantFlipped);
+
+      renderMicroLabFrame(shell, {
+        id: "U6.M2",
+        skill: "U6.S3",
+        seed: 6200 + mIdx,
+        title: "Unit Canceler",
+        goal: "Line up unwanted units diagonally (one on top, one on bottom) so they cancel cleanly.",
+        missionCount: MISSIONS.length,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: canceled ? 2 : (allAligned ? 1 : 0),
+        totalSteps: 2,
+        missionComplete: canceled,
+        stepText: canceled
+          ? "Units canceled cleanly! Only the target unit is left."
+          : (allAligned ? "Units are diagonal now! Click 'Cancel Units' to strike them out." : "Click 'Flip Fraction ↕' on any card whose matching unit is on the same level."),
+        takeawayLatex: canceled ? m.resultLatex : `\\text{Start: } \\frac{\\text{${m.start.top}}}{\\text{${m.start.bot}}}`,
+        takeawayText: msg,
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onReset: () => loadM(mIdx),
+        buildStage: (stage) => {
+          const row = el("div", { style: "display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:0.75rem;" });
+          function fracCard(topTxt, botTxt, isStart, idx) {
+            const box = el("div", {
+              style: `display:flex; flex-direction:column; align-items:center; padding:0.6rem 0.9rem; border-radius:var(--radius-sm); border:1.5px solid ${canceled ? "var(--accent-teal)" : "var(--border-strong)"}; background:var(--bg-surface); min-width:105px;`
+            });
+            const tEl = el("div", { style: `font-weight:700; padding:0.2rem 0.4rem; ${canceled && !isStart && idx === 1 ? "text-decoration:line-through; color:var(--accent-teal);" : ""}` }, topTxt);
+            const bar = el("div", { style: "width:100%; height:2px; background:var(--text-primary); margin:0.2rem 0;" });
+            const bEl = el("div", { style: `font-weight:700; padding:0.2rem 0.4rem; ${canceled && !isStart && idx === 0 ? "text-decoration:line-through; color:var(--accent-teal);" : ""}` }, botTxt);
+            box.append(tEl, bar, bEl);
+            if (!isStart && !canceled) {
+              const needsFlip = flipped[idx] !== m.cards[idx].wantFlipped;
+              box.append(el("button", {
+                type: "button", class: "btn btn-sm btn-ghost", style: "margin-top:0.45rem; font-size:0.78rem;",
+                "data-next-action": needsFlip ? "true" : null,
+                onclick: () => { flipped[idx] = !flipped[idx]; msg = "Flipped fraction! Check whether matching units are now diagonal (top & bottom)."; tone = ""; render(); }
+              }, "Flip Fraction ↕"));
+            }
+            return box;
+          }
+          row.append(fracCard(m.start.top, m.start.bot, true, -1));
+          m.cards.forEach((c, idx) => {
+            row.append(el("span", { style: "font-size:1.3rem; font-weight:800;" }, "×"));
+            const top = flipped[idx] ? c.bot : c.top;
+            const bot = flipped[idx] ? c.top : c.bot;
+            row.append(fracCard(top, bot, false, idx));
+          });
+          stage.append(row);
+        },
+        buildControls: (ctrl) => {
+          if (!canceled) {
+            ctrl.append(el("button", {
+              type: "button", class: "btn btn-primary btn-sm",
+              "data-next-action": allAligned ? "true" : null,
+              onclick: () => {
+                if (!allAligned) {
+                  msg = `Same-level units don't cancel — they multiply into ${m.badUnit}! Flip the card so matching units sit diagonally (one on top, one on bottom).`;
+                  tone = "crimson";
+                  render();
+                  return;
+                }
+                canceled = true;
+                msg = "Matching units canceled diagonally, leaving the exact target unit!";
+                tone = "teal";
+                render();
+              }
+            }, "Cancel Units"));
+          }
+        }
+      });
+    }
+    loadM(0);
+    container.append(shell);
+    return {
+      loadMission: loadM,
+      toggleExplore: () => {},
+      reset: () => loadM(mIdx),
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
+  }
+
+  // Register Batch 2 labs
+  registry.set("U3.M1", createU3M1);
+  registry.set("U3.M2", createU3M2);
+  registry.set("U4.M1", createU4M1);
+  registry.set("U4.M2", createU4M2);
+  registry.set("U5.M1", createU5M1);
+  registry.set("U5.M2", createU5M2);
+  registry.set("U6.M1", createU6M1);
+  registry.set("U6.M2", createU6M2);
+
+
+  // =========================================================================
+  // 6. BATCH 3 GUIDED MICRO-LABS: UNITS 7–9 (U7.M1–U9.M3)
+  // =========================================================================
+
+  // U7.M1 — Stretch It Out (Exponents) (U7.S1)
+  function createU7M1(container, options = {}) {
+    const MISSIONS = [
+      {
+        kind: "power",
+        expr: "(3x^4)^2",
+        stretchedLatex: "(3 \\cdot 3) \\cdot (x^4 \\cdot x^4)",
+        packedLatex: "9x^8",
+        numChips: ["3", "3"],
+        varChips: ["x^4", "x^4"],
+        why: "The outside 2 squares BOTH the front number (3 × 3 = 9, NOT 6) and the variable power (x⁴ · x⁴ = x⁸)."
+      },
+      {
+        kind: "product",
+        expr: "2^3 \\cdot 2^4",
+        stretchedLatex: "(2 \\cdot 2 \\cdot 2) \\cdot (2 \\cdot 2 \\cdot 2 \\cdot 2)",
+        packedLatex: "2^7 = 128",
+        numChips: ["2", "2", "2", "2", "2", "2", "2"],
+        varChips: [],
+        why: "Counting all the stretched 2s gives 3 + 4 = 7 copies of 2 (same base stays 2, exponents add!)."
+      },
+      {
+        kind: "quotient",
+        expr: "\\frac{x^5}{x^2}",
+        stretchedLatex: "\\frac{x \\cdot x \\cdot x \\cdot x \\cdot x}{x \\cdot x}",
+        packedLatex: "x^3",
+        topCount: 5,
+        botCount: 2,
+        why: "Two matching x's cancel top-and-bottom, leaving 5 − 2 = 3 copies of x on top."
+      }
+    ];
+    let mIdx = 0;
+    let phase = 0; // 0=compact, 1=stretched, 2=packed
+    let canceled = 0;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function loadM(i) {
+      mIdx = i;
+      phase = 0;
+      canceled = 0;
+      msg = "Whenever an exponent rule feels fuzzy, click 'Stretch Out' to see what the exponent really means.";
+      tone = "";
+      render();
+    }
+
+    function render() {
+      const m = MISSIONS[mIdx];
+      const needCancel = m.kind === "quotient" && phase === 1 && canceled < m.botCount;
+      const done = phase === 2;
+
+      renderMicroLabFrame(shell, {
+        id: "U7.M1",
+        skill: "U7.S1",
+        seed: 7100 + mIdx,
+        title: "Stretch It Out (Exponents)",
+        goal: "Stretch exponents into repeated multiplication so you never have to guess whether to add or multiply.",
+        missionCount: MISSIONS.length,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: done ? 2 : (phase === 1 ? 1 : 0),
+        totalSteps: 2,
+        missionComplete: done,
+        stepText: phase === 0
+          ? "Click 'Stretch Out' to unpack the exponent into actual copies."
+          : (needCancel ? `Click 'Cancel a Matching x Pair' (${canceled}/${m.botCount} canceled).`
+            : (phase === 1 ? "Now click 'Pack Back Up' to write the simplified result." : "Packed cleanly! Notice how stretching removed all guesswork.")),
+        takeawayLatex: phase === 0 ? m.expr : (phase === 1 ? `${m.expr} = ${m.stretchedLatex}` : `${m.expr} = ${m.packedLatex}`),
+        takeawayText: msg,
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onReset: () => loadM(mIdx),
+        buildStage: (stage) => {
+          if (phase === 0) {
+            const big = el("div", { style: "font-size:1.75rem;" });
+            renderMath(big, m.expr, false);
+            stage.append(big);
+            return;
+          }
+          if (m.kind === "quotient") {
+            const box = el("div", { style: "display:flex; flex-direction:column; align-items:center; gap:0.45rem;" });
+            const topRow = el("div", { style: "display:flex; gap:0.4rem;" });
+            const botRow = el("div", { style: "display:flex; gap:0.4rem;" });
+            for (let k = 0; k < m.topCount; k++) {
+              const isCanc = k < canceled;
+              topRow.append(el("span", {
+                class: "badge badge-teal",
+                style: `font-size:1rem; padding:0.3rem 0.65rem; ${isCanc ? "opacity:0.35; text-decoration:line-through;" : ""}`
+              }, "x"));
+            }
+            for (let k = 0; k < m.botCount; k++) {
+              const isCanc = k < canceled;
+              botRow.append(el("span", {
+                class: "badge badge-indigo",
+                style: `font-size:1rem; padding:0.3rem 0.65rem; ${isCanc ? "opacity:0.35; text-decoration:line-through;" : ""}`
+              }, "x"));
+            }
+            box.append(topRow, el("div", { style: "width:220px; height:2px; background:var(--text-primary);" }), botRow);
+            stage.append(box);
+          } else {
+            const row = el("div", { style: "display:flex; flex-wrap:wrap; gap:0.45rem; justify-content:center; align-items:center;" });
+            m.numChips.forEach((c, idx) => {
+              if (idx > 0) row.append(el("span", { class: "muted" }, "·"));
+              row.append(el("span", { class: "badge badge-indigo", style: "font-size:1.05rem; padding:0.3rem 0.65rem;" }, c));
+            });
+            if (m.numChips.length && m.varChips.length) row.append(el("span", { style: "margin:0 0.25rem; font-weight:700;" }, "·"));
+            m.varChips.forEach((c, idx) => {
+              if (idx > 0) row.append(el("span", { class: "muted" }, "·"));
+              const sp = el("span", { class: "badge badge-teal", style: "font-size:1.05rem; padding:0.3rem 0.65rem;" });
+              renderMath(sp, c, false);
+              row.append(sp);
+            });
+            stage.append(row);
+          }
+        },
+        buildControls: (ctrl) => {
+          if (phase === 0) {
+            ctrl.append(el("button", {
+              type: "button", class: "btn btn-primary btn-sm", "data-next-action": "true",
+              onclick: () => { phase = 1; msg = "Stretched out! Count the Indigo front numbers and Teal letter powers separately."; tone = "teal"; render(); }
+            }, "Stretch Out"));
+          } else if (needCancel) {
+            ctrl.append(el("button", {
+              type: "button", class: "btn btn-primary btn-sm", "data-next-action": "true",
+              onclick: () => { canceled++; msg = `Canceled pair ${canceled} of ${m.botCount} (x ÷ x = 1).`; tone = "teal"; render(); }
+            }, "Cancel a Matching x Pair"));
+          } else if (phase === 1) {
+            ctrl.append(el("button", {
+              type: "button", class: "btn btn-primary btn-sm", "data-next-action": "true",
+              onclick: () => { phase = 2; msg = m.why; tone = "teal"; render(); }
+            }, "Pack Back Up"));
+          }
+        }
+      });
+    }
+    loadM(0);
+    container.append(shell);
+    return {
+      loadMission: loadM,
+      toggleExplore: () => {},
+      reset: () => loadM(mIdx),
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
+  }
+
+  // U7.M2 — Divide-Down Pattern (x⁰ and x⁻ⁿ) (U7.S2)
+  function createU7M2(container, options = {}) {
+    let base = 2;
+    let exp = 3; // steps down from 3 to -3
+    let exploreOpen = false;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function valLatex(b, e) {
+      if (e > 0) return String(Math.pow(b, e));
+      if (e === 0) return "1";
+      return `\\frac{1}{${Math.pow(b, -e)}}`;
+    }
+    function reset() {
+      exp = 3;
+      msg = `Each step down divides by ${base}. Click 'Divide by ${base} (Step Down)' to discover ${base}⁰ and ${base}⁻¹.`;
+      tone = "";
+      render();
+    }
+
+    function render() {
+      const done = exp <= -2;
+      renderMicroLabFrame(shell, {
+        id: "U7.M2",
+        skill: "U7.S2",
+        seed: 7200 + base,
+        title: "Divide-Down Pattern (Zero & Negative Exponents)",
+        goal: "Follow the divide-by-base pattern down past 0 to see why b⁰ = 1 and why negative exponents make fractions, NOT negative numbers.",
+        missionCount: 1,
+        missionIndex: 0,
+        stepIndex: Math.min(3 - exp, 5),
+        totalSteps: 5,
+        missionComplete: done,
+        stepText: exp > -3
+          ? `Click 'Divide by ${base} (Step Down)' to move from ${base}^${exp} to ${base}^${exp - 1}.`
+          : "Pattern complete! Try switching the base to 3 or 10 below to see it always works.",
+        takeawayLatex: `${base}^{${exp}} = ${valLatex(base, exp)}`,
+        takeawayText: msg,
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onReset: reset,
+        exploreOpen,
+        exploreLabel: "Switch Base (2, 3, 10)",
+        onToggleExplore: () => { exploreOpen = !exploreOpen; render(); },
+        buildStage: (stage) => {
+          const list = el("div", { style: "display:flex; flex-direction:column; gap:0.35rem; width:100%; max-width:340px;" });
+          for (let e = 3; e >= exp; e--) {
+            const isCur = e === exp;
+            const highlight = e === 0 ? "var(--accent-teal)" : (e < 0 ? "var(--accent-indigo)" : "var(--border-subtle)");
+            const row = el("div", {
+              style: `display:flex; justify-content:space-between; align-items:center; padding:0.4rem 0.75rem; border-radius:var(--radius-sm); border:1.5px solid ${isCur ? highlight : "var(--border-subtle)"}; background:${isCur ? (e === 0 ? "var(--tint-teal)" : (e < 0 ? "var(--tint-indigo)" : "var(--bg-surface)")) : "var(--bg-surface)"};`
+            });
+            const left = el("div", {});
+            renderMath(left, `${base}^{${e}} = ${valLatex(base, e)}`, false);
+            const note = el("span", { class: "muted", style: "font-size:0.8rem;" }, e === 3 ? "Start" : `÷ ${base}`);
+            row.append(left, note);
+            list.append(row);
+          }
+          stage.append(list);
+        },
+        buildControls: (ctrl) => {
+          if (exp > -3) {
+            ctrl.append(el("button", {
+              type: "button", class: "btn btn-primary btn-sm", "data-next-action": "true",
+              onclick: () => {
+                exp--;
+                if (exp === 0) {
+                  msg = `${base} ÷ ${base} = 1! That is why ${base}⁰ = 1 (NOT 0).`;
+                  tone = "teal";
+                } else if (exp < 0) {
+                  msg = `Dividing by ${base} again gives a positive fraction 1/${Math.pow(base, -exp)} — a negative exponent NEVER makes the answer negative!`;
+                  tone = "teal";
+                } else {
+                  msg = `Divided by ${base}: ${base}^${exp} = ${Math.pow(base, exp)}.`;
+                  tone = "";
+                }
+                render();
+              }
+            }, `Divide by ${base} (Step Down)`));
+          }
+        },
+        buildExplore: (ex) => {
+          ex.append(el("span", { class: "muted" }, "Choose base:"));
+          [2, 3, 10].forEach((b) => {
+            ex.append(el("button", {
+              type: "button", class: `move-chip ${base === b ? "is-selected" : ""}`,
+              onclick: () => { base = b; reset(); }
+            }, `Base ${b}`));
+          });
+        }
+      });
+    }
+    reset();
+    container.append(shell);
+    return {
+      loadMission: () => reset(),
+      toggleExplore: (v) => { exploreOpen = typeof v === "boolean" ? v : !exploreOpen; render(); },
+      reset,
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
+  }
+
+  // U7.M3 — Square Root Splitter (U7.S4)
+  function createU7M3(container, options = {}) {
+    const MISSIONS = [
+      { n: 72, maxSq: 36, root: 6, rem: 2 },
+      { n: 48, maxSq: 16, root: 4, rem: 3 },
+      { n: 75, maxSq: 25, root: 5, rem: 3 }
+    ];
+    const SQUARES = [4, 9, 16, 25, 36, 49, 64];
+    let mIdx = 0;
+    let triedBad = new Set();
+    let picked = null;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function loadM(i) {
+      mIdx = i;
+      triedBad = new Set();
+      picked = null;
+      msg = `Test the perfect squares below to find the BIGGEST one that divides evenly into ${MISSIONS[i].n}.`;
+      tone = "";
+      render();
+    }
+
+    function render() {
+      const m = MISSIONS[mIdx];
+      const done = picked === m.maxSq;
+      const takeawayLatex = picked
+        ? `\\sqrt{${m.n}} = \\sqrt{${picked}} \\cdot \\sqrt{${m.n / picked}} = ${Math.sqrt(picked)}\\sqrt{${m.n / picked}}`
+        : `\\sqrt{${m.n}}`;
+
+      renderMicroLabFrame(shell, {
+        id: "U7.M3",
+        skill: "U7.S4",
+        seed: 7300 + mIdx,
+        title: "Square Root Splitter",
+        goal: "Pull out the BIGGEST perfect square factor so the leftover number under the root cannot split any further.",
+        missionCount: MISSIONS.length,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: done ? 1 : 0,
+        totalSteps: 1,
+        missionComplete: done,
+        stepText: done
+          ? `Fully simplified! ${m.rem} has no perfect square factors left.`
+          : `Click a perfect square below to test if it divides ${m.n} evenly.`,
+        takeawayLatex,
+        takeawayText: msg,
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onReset: () => loadM(mIdx),
+        buildStage: (stage) => {
+          const box = el("div", { style: "font-size:1.55rem; text-align:center;" });
+          renderMath(box, takeawayLatex, false);
+          stage.append(box);
+        },
+        buildControls: (ctrl) => {
+          SQUARES.forEach((sq) => {
+            if (sq > m.n) return;
+            const isBad = triedBad.has(sq);
+            const isPicked = picked === sq;
+            ctrl.append(el("button", {
+              type: "button",
+              class: `factor-chip ${isPicked ? "is-selected" : ""}`,
+              disabled: isBad ? "true" : null,
+              "data-next-action": (!done && sq === m.maxSq) ? "true" : null,
+              style: isBad ? "opacity:0.35; text-decoration:line-through;" : "",
+              onclick: () => {
+                if (m.n % sq !== 0) {
+                  triedBad.add(sq);
+                  msg = `${m.n} ÷ ${sq} leaves a remainder — dimmed out! Try another square.`;
+                  tone = "";
+                  render();
+                  return;
+                }
+                picked = sq;
+                const rem = m.n / sq;
+                const rt = Math.sqrt(sq);
+                if (sq === m.maxSq) {
+                  msg = `Bingo! ${sq} is the BIGGEST perfect square inside ${m.n}, giving ${rt}√${rem} in one clean split!`;
+                  tone = "teal";
+                } else {
+                  msg = `Good start: √${m.n} = ${rt}√${rem}. Wait — ${rem} STILL has a perfect square inside it! Try a bigger square.`;
+                  tone = "amber";
+                }
+                render();
+              }
+            }, `÷ ${sq} (${Math.sqrt(sq)}²)`));
+          });
+        }
+      });
+    }
+    loadM(0);
+    container.append(shell);
+    return {
+      loadMission: loadM,
+      toggleExplore: () => {},
+      reset: () => loadM(mIdx),
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
+  }
+
+  // U8.M1 — Rise & Run Triangle (U8.S2, U8.S4)
+  function createU8M1(container, options = {}) {
+    const MISSIONS = [
+      { kind: "slope", p1: { x: -2, y: -1 }, p2: { x: 2, y: 3 }, target: { x: 2, y: 5 }, goal: "Nudge P₂ up to (2, 5) and watch the Rise & Run triangle compute the slope." },
+      { kind: "special", p1: { x: -2, y: 2 }, p2: { x: 3, y: 4 }, goal: "Compare a flat line (Zero slope) vs. a vertical wall (Undefined slope)." },
+      { kind: "plot", p1: { x: 0, y: 4 }, p2: { x: 0, y: 2 }, target: { x: 3, y: 2 }, goal: "Plot y = −(2/3)x + 4: starting from (0, 4), nudge P₂ down 2 and right 3 to (3, 2)." }
+    ];
+    let mIdx = typeof options.initialMission === "number" ? options.initialMission : 0;
+    let p1 = { x: -2, y: -1 };
+    let p2 = { x: 2, y: 3 };
+    let sawZero = false;
+    let sawUndef = false;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function loadM(i) {
+      mIdx = Math.max(0, Math.min(MISSIONS.length - 1, i));
+      const m = MISSIONS[mIdx];
+      p1 = { ...m.p1 };
+      p2 = { ...m.p2 };
+      sawZero = false;
+      sawUndef = false;
+      msg = m.kind === "plot"
+        ? "P₁ is pinned at the y-intercept (0, 4). Use the arrow pad to move P₂ down 2 (Rise = −2) and right 3 (Run = +3)."
+        : (m.kind === "special" ? "Click 'Make Flat (Horizontal)' and 'Make Vertical Wall' to compare Rise = 0 vs. Run = 0." : "Use the arrow pad to move P₂ to (2, 5).");
+      tone = "";
+      render();
+    }
+    function nudge(dx, dy) {
+      p2.x = Math.max(-7, Math.min(7, p2.x + dx));
+      p2.y = Math.max(-7, Math.min(7, p2.y + dy));
+      const m = MISSIONS[mIdx];
+      const rise = p2.y - p1.y;
+      const run = p2.x - p1.x;
+      if (m.target && p2.x === m.target.x && p2.y === m.target.y) {
+        msg = `Target hit! Rise = ${rise}, Run = ${run}.`;
+        tone = "teal";
+      } else {
+        msg = `P₂ is at (${p2.x}, ${p2.y}): Rise = ${rise}, Run = ${run}.`;
+        tone = "";
+      }
+      render();
+    }
+
+    function render() {
+      const m = MISSIONS[mIdx];
+      const rise = p2.y - p1.y;
+      const run = p2.x - p1.x;
+      const Fr = global.Engine.MathTypes.Fraction;
+      const slopeLatex = run === 0 ? "\\text{Undefined (} \\div 0 \\text{)}" : new Fr(rise, run).toLatex();
+      const done = m.kind === "special" ? (sawZero && sawUndef) : Boolean(m.target && p2.x === m.target.x && p2.y === m.target.y);
+
+      renderMicroLabFrame(shell, {
+        id: "U8.M1",
+        skill: mIdx === 2 ? "U8.S4" : "U8.S2",
+        seed: 8100 + mIdx,
+        title: "Rise & Run Triangle",
+        goal: m.goal,
+        missionCount: MISSIONS.length,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: done ? 1 : 0,
+        totalSteps: 1,
+        missionComplete: done,
+        stepText: done
+          ? "Nailed it! Notice how Rise is vertical (up/down) and Run is horizontal (left/right)."
+          : (m.kind === "special" ? "Click both preset buttons below to see why 0/5 = 0 while 5/0 is Undefined." : `Move P₂ from (${p2.x}, ${p2.y}) to (${m.target.x}, ${m.target.y}) using the arrow pad.`),
+        takeawayLatex: `m = \\frac{\\text{Rise}}{\\text{Run}} = \\frac{${rise}}{${run}} = ${slopeLatex}`,
+        takeawayText: msg,
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onReset: () => loadM(mIdx),
+        buildStage: (stage) => {
+          const sz = 290, pad = 25, span = sz - 2 * pad;
+          const toX = (x) => pad + ((x + 8) / 16) * span;
+          const toY = (y) => pad + ((8 - y) / 16) * span;
+          let grid = "";
+          for (let i = -8; i <= 8; i += 2) {
+            grid += `<line x1="${toX(i)}" y1="${pad}" x2="${toX(i)}" y2="${sz - pad}" stroke="var(--svg-grid)" stroke-width="1"/>
+                     <line x1="${pad}" y1="${toY(i)}" x2="${sz - pad}" y2="${toY(i)}" stroke="var(--svg-grid)" stroke-width="1"/>`;
+          }
+          // Line extending across grid
+          let lineEl = "";
+          if (run === 0) {
+            lineEl = `<line x1="${toX(p1.x)}" y1="${pad}" x2="${toX(p1.x)}" y2="${sz - pad}" stroke="var(--accent-crimson)" stroke-width="2.5"/>`;
+          } else {
+            const sl = rise / run;
+            const yL = p1.y + sl * (-8 - p1.x);
+            const yR = p1.y + sl * (8 - p1.x);
+            lineEl = `<line x1="${toX(-8)}" y1="${toY(yL)}" x2="${toX(8)}" y2="${toY(yR)}" stroke="var(--accent-teal)" stroke-width="2.5"/>`;
+          }
+          const cornerX = toX(p2.x), cornerY = toY(p1.y);
+          stage.innerHTML = `<svg viewBox="0 0 ${sz} ${sz}" width="290" height="290" style="max-width:100%;">
+            <rect width="${sz}" height="${sz}" fill="var(--svg-bg)"/>
+            ${grid}
+            <line x1="${pad}" y1="${toY(0)}" x2="${sz - pad}" y2="${toY(0)}" stroke="var(--svg-axis)" stroke-width="1.8"/>
+            <line x1="${toX(0)}" y1="${pad}" x2="${toX(0)}" y2="${sz - pad}" stroke="var(--svg-axis)" stroke-width="1.8"/>
+            ${lineEl}
+            <line x1="${toX(p1.x)}" y1="${toY(p1.y)}" x2="${cornerX}" y2="${cornerY}" stroke="var(--accent-indigo)" stroke-width="2" stroke-dasharray="4 3"/>
+            <line x1="${cornerX}" y1="${cornerY}" x2="${toX(p2.x)}" y2="${toY(p2.y)}" stroke="var(--accent-amber)" stroke-width="2" stroke-dasharray="4 3"/>
+            <circle cx="${toX(p1.x)}" cy="${toY(p1.y)}" r="6.5" fill="var(--accent-indigo)"/>
+            <text x="${toX(p1.x) + 8}" y="${toY(p1.y) - 8}" font-size="10" font-weight="700" fill="var(--accent-indigo)">P₁(${p1.x},${p1.y})</text>
+            <circle cx="${toX(p2.x)}" cy="${toY(p2.y)}" r="6.5" fill="var(--accent-amber)"/>
+            <text x="${toX(p2.x) + 8}" y="${toY(p2.y) - 8}" font-size="10" font-weight="700" fill="var(--accent-amber)">P₂(${p2.x},${p2.y})</text>
+          </svg>`;
+        },
+        buildControls: (ctrl) => {
+          if (m.kind === "special") {
+            ctrl.append(
+              el("button", {
+                type: "button", class: "move-chip", "data-next-action": !sawZero ? "true" : null,
+                onclick: () => { p2 = { x: 4, y: p1.y }; sawZero = true; msg = "Flat line: Rise = 0, Run = 6 → 0 ÷ 6 = 0 (Zero slope!)."; tone = "teal"; render(); }
+              }, "Make Flat (Horizontal)"),
+              el("button", {
+                type: "button", class: "move-chip", "data-next-action": (sawZero && !sawUndef) ? "true" : null,
+                onclick: () => { p2 = { x: p1.x, y: 6 }; sawUndef = true; msg = "Vertical wall: Rise = 4, Run = 0 → dividing by 0 is UNDEFINED!"; tone = "crimson"; render(); }
+              }, "Make Vertical Wall")
+            );
+            return;
+          }
+          const needUp = m.target && p2.y < m.target.y;
+          const needDown = m.target && p2.y > m.target.y;
+          const needRight = m.target && p2.x < m.target.x;
+          const needLeft = m.target && p2.x > m.target.x;
+          ctrl.append(
+            el("span", { class: "muted", style: "font-size:0.85rem;" }, "Nudge P₂:"),
+            el("button", { type: "button", class: "move-chip", "data-next-action": needLeft ? "true" : null, onclick: () => nudge(-1, 0), "aria-label": "Move P2 left" }, "← Left"),
+            el("button", { type: "button", class: "move-chip", "data-next-action": needUp ? "true" : null, onclick: () => nudge(0, 1), "aria-label": "Move P2 up" }, "↑ Up"),
+            el("button", { type: "button", class: "move-chip", "data-next-action": needDown ? "true" : null, onclick: () => nudge(0, -1), "aria-label": "Move P2 down" }, "↓ Down"),
+            el("button", { type: "button", class: "move-chip", "data-next-action": needRight ? "true" : null, onclick: () => nudge(1, 0), "aria-label": "Move P2 right" }, "→ Right")
+          );
+        }
+      });
+    }
+    loadM(mIdx);
+    container.append(shell);
+    return {
+      loadMission: loadM,
+      toggleExplore: () => {},
+      reset: () => loadM(mIdx),
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
+  }
+
+  // U8.M2 — Table-to-Graph Linker (U8.S5)
+  function createU8M2(container, options = {}) {
+    let jump = 1;
+    let tried = new Set([1]);
+    let msg = "Right now x jumps by 1, so y jumps by 2. Try 'Jump by 2' and 'Jump by 3' — does the slope change?";
+    let tone = "";
+    const shell = el("section");
+
+    function reset() {
+      jump = 1;
+      tried = new Set([1]);
+      msg = "Right now x jumps by 1, so y jumps by 2. Try 'Jump by 2' and 'Jump by 3'!";
+      tone = "";
+      render();
+    }
+
+    function render() {
+      const done = tried.has(2) && tried.has(3);
+      const dy = 2 * jump;
+      const rows = [0, 1, 2, 3].map((k) => ({ x: k * jump, y: 2 * (k * jump) + 1 }));
+
+      renderMicroLabFrame(shell, {
+        id: "U8.M2",
+        skill: "U8.S5",
+        seed: 8200 + jump,
+        title: "Table-to-Graph Linker",
+        goal: "See why a straight line's slope is ALWAYS Δy ÷ Δx — even when the table skips numbers.",
+        missionCount: 1,
+        missionIndex: 0,
+        stepIndex: Math.min(tried.size - 1, 2),
+        totalSteps: 2,
+        missionComplete: done,
+        stepText: done
+          ? "Whether x jumps by 1, 2, or 3, Δy ÷ Δx always simplifies to 2!"
+          : (!tried.has(2) ? "Click 'Jump by 2' to see Δy double when Δx doubles." : "Now click 'Jump by 3' to confirm Δy ÷ Δx stays 2."),
+        takeawayLatex: `\\frac{\\Delta y}{\\Delta x} = \\frac{+${dy}}{+${jump}} = 2 \\quad\\Rightarrow\\quad y = 2x + 1`,
+        takeawayText: msg,
+        takeawayTone: done ? "teal" : tone,
+        onPin: options.onPin,
+        onReset: reset,
+        buildStage: (stage) => {
+          const wrap = el("div", { style: "display:flex; flex-wrap:wrap; gap:1rem; align-items:center; justify-content:center; width:100%;" });
+          const tbl = el("table", { style: "border-collapse:collapse; font-size:0.92rem; min-width:160px;" });
+          tbl.innerHTML = `<thead><tr><th style="padding:0.35rem 0.65rem; border-bottom:2px solid var(--border-strong);">x (+${jump})</th><th style="padding:0.35rem 0.65rem; border-bottom:2px solid var(--border-strong);">y (+${dy})</th></tr></thead>`;
+          const tb = el("tbody");
+          rows.forEach((r) => {
+            tb.append(el("tr", { html: `<td class="tabular" style="padding:0.3rem 0.65rem; text-align:center; border-bottom:1px solid var(--border-subtle);">${r.x}</td><td class="tabular" style="padding:0.3rem 0.65rem; text-align:center; border-bottom:1px solid var(--border-subtle); font-weight:700; color:var(--accent-teal);">${r.y}</td>` }));
+          });
+          tbl.append(tb);
+
+          const sz = 210, pad = 22, span = sz - 2 * pad;
+          const toX = (x) => pad + (x / 10) * span;
+          const toY = (y) => sz - pad - (y / 20) * span;
+          let pts = "";
+          rows.forEach((r) => {
+            if (r.x <= 10 && r.y <= 20) {
+              pts += `<circle cx="${toX(r.x)}" cy="${toY(r.y)}" r="5" fill="var(--accent-indigo)"/>`;
+            }
+          });
+          const svg = el("div", {
+            html: `<svg viewBox="0 0 ${sz} ${sz}" width="210" height="210">
+              <rect width="${sz}" height="${sz}" fill="var(--svg-bg)"/>
+              <line x1="${pad}" y1="${sz - pad}" x2="${sz - pad}" y2="${sz - pad}" stroke="var(--svg-axis)" stroke-width="1.5"/>
+              <line x1="${pad}" y1="${pad}" x2="${pad}" y2="${sz - pad}" stroke="var(--svg-axis)" stroke-width="1.5"/>
+              <line x1="${toX(0)}" y1="${toY(1)}" x2="${toX(9.5)}" y2="${toY(20)}" stroke="var(--accent-teal)" stroke-width="2.5"/>
+              ${pts}
+            </svg>`
+          });
+          wrap.append(tbl, svg);
+          stage.append(wrap);
+        },
+        buildControls: (ctrl) => {
+          [1, 2, 3].forEach((j) => {
+            ctrl.append(el("button", {
+              type: "button",
+              class: `move-chip ${jump === j ? "is-selected" : ""}`,
+              "data-next-action": (!tried.has(j) && (j === 2 || tried.has(2))) ? "true" : null,
+              onclick: () => {
+                jump = j;
+                tried.add(j);
+                msg = `When x jumps by +${j}, y jumps by +${2 * j}. Dividing gives ${2 * j} ÷ ${j} = 2 — same exact line!`;
+                tone = "teal";
+                render();
+              }
+            }, `Jump by ${j}`));
+          });
+        }
+      });
+    }
+    reset();
+    container.append(shell);
+    return {
+      loadMission: () => reset(),
+      toggleExplore: () => {},
+      reset,
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
+  }
+
+  // U9.M1 — Hypotenuse Finder (U9.S4)
+  function createU9M1(container, options = {}) {
+    const MISSIONS = [
+      { a: 5, b: null, c: 13, ansLatex: "b = 12", eqSq: "5^2 + b^2 = 13^2 \\Rightarrow b^2 = 144", exact: true, dec: null },
+      { a: 3, b: 4, c: null, ansLatex: "c = 5", eqSq: "3^2 + 4^2 = c^2 \\Rightarrow c^2 = 25", exact: true, dec: null },
+      { a: 2, b: 6, c: null, ansLatex: "c = \\sqrt{40} = 2\\sqrt{10}", eqSq: "2^2 + 6^2 = c^2 \\Rightarrow c^2 = 40", exact: false, dec: "6.32" }
+    ];
+    let mIdx = 0;
+    let cLocked = false;
+    let rooted = false;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function loadM(i) {
+      mIdx = i;
+      cLocked = false;
+      rooted = false;
+      msg = "Step 1: ALWAYS find the hypotenuse (c) first! Click the side ACROSS from the 90° corner.";
+      tone = "";
+      render();
+    }
+
+    function render() {
+      const m = MISSIONS[mIdx];
+      const done = cLocked && rooted;
+      const takeawayLatex = !cLocked
+        ? "a^2 + b^2 = c^2"
+        : (!rooted ? m.eqSq : `${m.eqSq} \\Rightarrow ${m.ansLatex}`);
+
+      renderMicroLabFrame(shell, {
+        id: "U9.M1",
+        skill: "U9.S4",
+        seed: 9100 + mIdx,
+        title: "Hypotenuse Finder",
+        goal: "Lock the hypotenuse (c) across from the 90° corner first so you never put the wrong number into a² + b² = c².",
+        missionCount: MISSIONS.length,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: done ? 2 : (cLocked ? 1 : 0),
+        totalSteps: 2,
+        missionComplete: done,
+        stepText: !cLocked
+          ? "Click the longest side ACROSS from the 90° square corner to lock slot c."
+          : (!rooted ? "Great! Now click 'Take Square Root' to finish solving." : "Solved! Notice how locking c first decides whether you add or subtract."),
+        takeawayLatex,
+        takeawayText: msg + (done && m.dec ? ` (Decimal Estimate ≈ ${m.dec})` : ""),
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onReset: () => loadM(mIdx),
+        buildStage: (stage) => {
+          const w = 320, h = 190;
+          // Right angle at (70, 155), top (70, 35), right (250, 155)
+          const lblA = m.a === null ? "?" : String(m.a);
+          const lblB = m.b === null ? "?" : String(m.b);
+          const lblC = m.c === null ? "?" : String(m.c);
+          stage.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="320" height="190" style="max-width:100%;">
+            <rect width="${w}" height="${h}" fill="var(--svg-bg)"/>
+            <rect x="70" y="137" width="18" height="18" fill="none" stroke="var(--accent-amber)" stroke-width="2"/>
+            <line class="tri-side" data-side="leg" x1="70" y1="35" x2="70" y2="155" stroke="var(--svg-axis)" stroke-width="4" style="cursor:pointer;"/>
+            <line class="tri-side" data-side="leg" x1="70" y1="155" x2="250" y2="155" stroke="var(--svg-axis)" stroke-width="4" style="cursor:pointer;"/>
+            <line class="tri-side" data-side="hyp" x1="70" y1="35" x2="250" y2="155" stroke="${cLocked ? "var(--accent-teal)" : "var(--accent-indigo)"}" stroke-width="${cLocked ? 5 : 4}" style="cursor:pointer;"/>
+            <text x="50" y="100" text-anchor="middle" font-size="14" font-weight="800" fill="var(--svg-text)">${lblA}</text>
+            <text x="160" y="176" text-anchor="middle" font-size="14" font-weight="800" fill="var(--svg-text)">${lblB}</text>
+            <text x="176" y="84" text-anchor="middle" font-size="14" font-weight="800" fill="${cLocked ? "var(--accent-teal)" : "var(--accent-indigo)"}">${cLocked ? `c = ${lblC}` : lblC}</text>
+          </svg>`;
+          stage.querySelectorAll(".tri-side").forEach((ln) => {
+            ln.addEventListener("click", () => {
+              if (cLocked) return;
+              if (ln.dataset.side === "hyp") {
+                cLocked = true;
+                msg = `Locked c = ${lblC}! It sits right across from the 90° corner.`;
+                tone = "teal";
+              } else {
+                msg = "That side touches the 90° corner, so it's a LEG. Click the slanted side ACROSS from the 90° corner!";
+                tone = "amber";
+              }
+              render();
+            });
+          });
+        },
+        buildControls: (ctrl) => {
+          if (!cLocked) {
+            ctrl.append(el("button", {
+              type: "button", class: "btn btn-primary btn-sm", "data-next-action": "true",
+              onclick: () => { cLocked = true; msg = `Locked c = ${m.c === null ? "?" : m.c} across from the 90° corner!`; tone = "teal"; render(); }
+            }, "Lock Hypotenuse (c) Across from 90°"));
+          } else if (!rooted) {
+            ctrl.append(el("button", {
+              type: "button", class: "btn btn-primary btn-sm", "data-next-action": "true",
+              onclick: () => { rooted = true; msg = m.exact ? "Took the square root to get the exact side length!" : `Simplified √40 = 2√10 (Exact) — Decimal Estimate ≈ ${m.dec}.`; tone = "teal"; render(); }
+            }, "Take Square Root"));
+          }
+        }
+      });
+    }
+    loadM(0);
+    container.append(shell);
+    return {
+      loadMission: loadM,
+      toggleExplore: () => {},
+      reset: () => loadM(mIdx),
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
+  }
+
+  // U9.M2 — Radius vs. Diameter Check (U9.S2, U9.S3)
+  function createU9M2(container, options = {}) {
+    const MISSIONS = [
+      { kind: "circle", d: 10, r: 5, h: 0, exactLatex: "A = \\pi(5)^2 = 25\\pi", trapLatex: "\\pi(10)^2 = 100\\pi \\text{ (4× too big!)}" },
+      { kind: "cylinder", d: 6, r: 3, h: 5, exactLatex: "V = \\pi(3)^2(5) = 45\\pi", trapLatex: "\\pi(6)^2(5) = 180\\pi \\text{ (4× too big!)}" }
+    ];
+    let mIdx = typeof options.initialMission === "number" ? options.initialMission : 0;
+    let halved = false;
+    let triedTrap = false;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function loadM(i) {
+      mIdx = Math.max(0, Math.min(MISSIONS.length - 1, i));
+      halved = false;
+      triedTrap = false;
+      msg = `Watch out! You were given the DIAMETER (d = ${MISSIONS[mIdx].d}), but the formula needs the RADIUS (r).`;
+      tone = "amber";
+      render();
+    }
+
+    function render() {
+      const m = MISSIONS[mIdx];
+      const takeawayLatex = halved ? m.exactLatex : (triedTrap ? m.trapLatex : `d = ${m.d} \\;\\longrightarrow\\; r = \\text{?}`);
+
+      renderMicroLabFrame(shell, {
+        id: "U9.M2",
+        skill: mIdx === 1 ? "U9.S3" : "U9.S2",
+        seed: 9200 + mIdx,
+        title: "Radius vs. Diameter Check",
+        goal: "Always cut the diameter in half (r = d ÷ 2) BEFORE plugging into πr² or πr²h.",
+        missionCount: MISSIONS.length,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: halved ? 1 : 0,
+        totalSteps: 1,
+        missionComplete: halved,
+        stepText: halved
+          ? `Exact answer in terms of π! Radius r = ${m.r} was squared cleanly.`
+          : "Click 'Cut Diameter in Half (÷ 2)' to find the radius first.",
+        takeawayLatex,
+        takeawayText: msg,
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onReset: () => loadM(mIdx),
+        buildStage: (stage) => {
+          const w = 280, h = 165;
+          if (m.kind === "circle") {
+            stage.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="280" height="165">
+              <rect width="${w}" height="${h}" fill="var(--svg-bg)"/>
+              <circle cx="140" cy="82" r="58" fill="var(--tint-indigo)" stroke="var(--accent-indigo)" stroke-width="2.5"/>
+              <line x1="82" y1="82" x2="198" y2="82" stroke="${halved ? "var(--svg-grid)" : "var(--accent-crimson)"}" stroke-width="3" ${halved ? 'stroke-dasharray="4 3"' : ""}/>
+              ${halved ? `<line x1="140" y1="82" x2="198" y2="82" stroke="var(--accent-teal)" stroke-width="4"/>
+                          <text x="169" y="72" text-anchor="middle" font-size="13" font-weight="800" fill="var(--accent-teal)">r = ${m.r}</text>`
+                : `<text x="140" y="72" text-anchor="middle" font-size="13" font-weight="800" fill="var(--accent-crimson)">d = ${m.d}</text>`}
+              <circle cx="140" cy="82" r="3.5" fill="var(--svg-axis)"/>
+            </svg>`;
+          } else {
+            stage.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="280" height="165">
+              <rect width="${w}" height="${h}" fill="var(--svg-bg)"/>
+              <ellipse cx="140" cy="40" rx="54" ry="16" fill="var(--tint-indigo)" stroke="var(--accent-indigo)" stroke-width="2"/>
+              <line x1="86" y1="40" x2="86" y2="128" stroke="var(--accent-indigo)" stroke-width="2"/>
+              <line x1="194" y1="40" x2="194" y2="128" stroke="var(--accent-indigo)" stroke-width="2"/>
+              <ellipse cx="140" cy="128" rx="54" ry="16" fill="none" stroke="var(--accent-indigo)" stroke-width="2"/>
+              <line x1="86" y1="40" x2="194" y2="40" stroke="${halved ? "var(--svg-grid)" : "var(--accent-crimson)"}" stroke-width="2.5"/>
+              ${halved ? `<line x1="140" y1="40" x2="194" y2="40" stroke="var(--accent-teal)" stroke-width="4"/>
+                          <text x="168" y="32" text-anchor="middle" font-size="12" font-weight="800" fill="var(--accent-teal)">r = ${m.r}</text>`
+                : `<text x="140" y="32" text-anchor="middle" font-size="12" font-weight="800" fill="var(--accent-crimson)">d = ${m.d}</text>`}
+              <text x="218" y="88" font-size="12" font-weight="700" fill="var(--svg-text)">h = ${m.h}</text>
+            </svg>`;
+          }
+        },
+        buildControls: (ctrl) => {
+          if (!halved) {
+            ctrl.append(
+              el("button", {
+                type: "button", class: "btn btn-primary btn-sm", "data-next-action": "true",
+                onclick: () => { halved = true; msg = `Cut diameter ${m.d} in half → r = ${m.r}. Squaring r gives the exact π answer!`; tone = "teal"; render(); }
+              }, "Cut Diameter in Half (÷ 2)"),
+              el("button", {
+                type: "button", class: "btn btn-sm btn-ghost",
+                onclick: () => { triedTrap = true; msg = "Squaring the diameter instead of the radius makes your answer 4× too big!"; tone = "crimson"; render(); }
+              }, "What if I plug in d?")
+            );
+          }
+        }
+      });
+    }
+    loadM(mIdx);
+    container.append(shell);
+    return {
+      loadMission: loadM,
+      toggleExplore: () => {},
+      reset: () => loadM(mIdx),
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
+  }
+
+  // U9.M3 — Mean vs. Median Seesaw (U9.S5)
+  function createU9M3(container, options = {}) {
+    let mIdx = 0;
+    let scores = [82, 76, 85, 77, 80];
+    let sorted = false;
+    let nudged = false;
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function loadM(i) {
+      mIdx = i;
+      if (i === 0) {
+        scores = [82, 76, 85, 77, 80];
+        sorted = false;
+        nudged = false;
+        msg = "Step 1: You MUST sort the scores from smallest to largest before finding the Median!";
+      } else {
+        scores = [76, 77, 82, 85, 70]; // 5th score starts at 70, nudge to 80 to hit Mean 80
+        sorted = true;
+        nudged = false;
+        msg = "Four quiz scores are 76, 77, 82, 85. Nudge the 5th score until the Mean hits exactly 80!";
+      }
+      tone = "";
+      render();
+    }
+
+    function render() {
+      const mean = scores.reduce((a, b) => a + b, 0) / scores.length;
+      const asc = [...scores].sort((a, b) => a - b);
+      const med = asc[2];
+      const done = mIdx === 0 ? (sorted && nudged) : (mean === 80);
+
+      renderMicroLabFrame(shell, {
+        id: "U9.M3",
+        skill: "U9.S5",
+        seed: 9300 + mIdx,
+        title: "Mean vs. Median Seesaw",
+        goal: mIdx === 0
+          ? "Sort first to reveal the Median, then pull one outlier down to see why the Mean moves while the Median stays put."
+          : "Find the missing 5th score needed to reach a target Mean of 80.",
+        missionCount: 2,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: mIdx === 0 ? (done ? 2 : (sorted ? 1 : 0)) : (done ? 1 : 0),
+        totalSteps: mIdx === 0 ? 2 : 1,
+        missionComplete: done,
+        stepText: mIdx === 0
+          ? (!sorted ? "Click 'Sort Smallest to Largest' to unlock the Median flag."
+            : (!nudged ? "Now click '−10 Outlier' to pull the lowest score down and watch Mean vs. Median!" : "Look! The Mean dropped, while the Median stayed anchored at 80!"))
+          : (done ? "Score = 80! Total needed = 5 × 80 = 400; 76 + 77 + 82 + 85 + 80 = 400 ✓." : `Current Mean is ${mean.toFixed(1)}. Nudge the 5th score up to hit Mean = 80.`),
+        takeawayLatex: sorted
+          ? `\\text{Mean} = ${mean.toFixed(1)} \\qquad \\text{Median} = ${med}`
+          : `\\text{Mean} = ${mean.toFixed(1)} \\qquad \\text{Median} = \\text{(Sort first!)}`,
+        takeawayText: msg,
+        takeawayTone: done ? "teal" : tone,
+        onPin: options.onPin,
+        onReset: () => loadM(mIdx),
+        buildStage: (stage) => {
+          const w = 460, h = 120;
+          const toX = (v) => 30 + (v / 100) * (w - 60);
+          let ticks = "";
+          for (let v = 0; v <= 100; v += 20) {
+            ticks += `<line x1="${toX(v)}" y1="68" x2="${toX(v)}" y2="78" stroke="var(--svg-axis)" stroke-width="1.5"/>
+                      <text x="${toX(v)}" y="94" text-anchor="middle" font-size="10" fill="var(--svg-text)">${v}</text>`;
+          }
+          let dots = "";
+          scores.forEach((sc, idx) => {
+            const isActive = (mIdx === 0 && idx === 0 && sorted) || (mIdx === 1 && idx === 4);
+            dots += `<circle cx="${toX(sc)}" cy="62" r="7" fill="${isActive ? "var(--accent-amber)" : "var(--accent-teal)"}"/>
+                     <text x="${toX(sc)}" y="46" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-text)">${sc}</text>`;
+          });
+          const meanX = toX(mean);
+          const medFlag = sorted
+            ? `<line x1="${toX(med)}" y1="18" x2="${toX(med)}" y2="62" stroke="var(--accent-indigo)" stroke-width="2.5"/>
+               <text x="${toX(med)}" y="14" text-anchor="middle" font-size="10" font-weight="800" fill="var(--accent-indigo)">Median ${med}</text>`
+            : "";
+          stage.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" style="max-width:460px;">
+            <rect width="${w}" height="${h}" fill="var(--svg-bg)"/>
+            <line x1="24" y1="72" x2="${w - 24}" y2="72" stroke="var(--svg-axis)" stroke-width="2"/>
+            ${ticks}
+            ${medFlag}
+            ${dots}
+            <polygon points="${meanX - 7},108 ${meanX + 7},108 ${meanX},96" fill="var(--accent-crimson)"/>
+            <text x="${meanX}" y="118" text-anchor="middle" font-size="9" font-weight="800" fill="var(--accent-crimson)">Mean ${mean.toFixed(1)}</text>
+          </svg>`;
+        },
+        buildControls: (ctrl) => {
+          if (mIdx === 0) {
+            if (!sorted) {
+              ctrl.append(el("button", {
+                type: "button", class: "btn btn-primary btn-sm", "data-next-action": "true",
+                onclick: () => {
+                  scores = [...scores].sort((a, b) => a - b);
+                  sorted = true;
+                  msg = "Sorted! Now the middle value (Median = 80) is clearly visible.";
+                  tone = "teal";
+                  render();
+                }
+              }, "Sort Smallest to Largest"));
+            } else {
+              ctrl.append(
+                el("button", {
+                  type: "button", class: "move-chip", "data-next-action": !nudged ? "true" : null,
+                  onclick: () => {
+                    scores[0] = Math.max(0, scores[0] - 10);
+                    nudged = true;
+                    msg = `Pulled lowest score down to ${scores[0]}. The Mean dropped, while the Median stayed right at ${med}!`;
+                    tone = "teal";
+                    render();
+                  }
+                }, "−10 Outlier"),
+                el("button", {
+                  type: "button", class: "move-chip",
+                  onclick: () => { scores[0] = Math.max(0, scores[0] - 5); nudged = true; render(); }
+                }, "−5 Outlier"),
+                el("button", {
+                  type: "button", class: "move-chip",
+                  onclick: () => { scores[0] = Math.min(100, scores[0] + 5); render(); }
+                }, "+5 Outlier")
+              );
+            }
+          } else {
+            ctrl.append(
+              el("button", {
+                type: "button", class: "move-chip",
+                onclick: () => { scores[4] = Math.max(0, scores[4] - 5); render(); }
+              }, "−5 on 5th Score"),
+              el("button", {
+                type: "button", class: "move-chip", "data-next-action": mean < 80 ? "true" : null,
+                onclick: () => {
+                  scores[4] = Math.min(100, scores[4] + 5);
+                  if (scores.reduce((a, b) => a + b, 0) / 5 === 80) {
+                    msg = "Exact hit! 76 + 77 + 82 + 85 + 80 = 400, and 400 ÷ 5 = 80!";
+                    tone = "teal";
+                  }
+                  render();
+                }
+              }, "+5 on 5th Score")
+            );
+          }
+        }
+      });
+    }
+    loadM(0);
+    container.append(shell);
+    return {
+      loadMission: loadM,
+      toggleExplore: () => {},
+      reset: () => loadM(mIdx),
+      undo: () => {},
+      destroy: () => { container.innerHTML = ""; }
+    };
+  }
+
+  // Register Batch 3 labs & reusable components
+  registry.set("U7.M1", createU7M1);
+  registry.set("U7.M2", createU7M2);
+  registry.set("U7.M3", createU7M3);
+  registry.set("U8.M1", createU8M1);
+  registry.set("U8.M2", createU8M2);
+  registry.set("U9.M1", createU9M1);
+  registry.set("U9.M2", createU9M2);
+  registry.set("U9.M3", createU9M3);
+
+  registry.set("worked-example", (c, opts) => mountWorkedExample(c, opts.data, opts));
+  registry.set("error-debugger", (c, opts) => mountErrorDebugger(c, opts.data, opts));
+  registry.set("word-scaffold", (c, opts) => mountWordScaffold(c, opts.data, opts));
+  registry.set("inline-check", (c, opts) => mountInlineCheck(c, opts.skillId, opts));
+  registry.set("contrast-card", (c, opts) => mountContrastCard(c, opts.data, opts));
 
   const Widgets = {
     register(id, factoryFn) {
@@ -2300,8 +4013,14 @@
     },
     mount(id, containerEl, options = {}) {
       const fn = registry.get(id);
-      if (!fn) return null;
+      if (!fn) {
+        containerEl.innerHTML = `<div class="feedback-banner err">Unknown lab: ${id}</div>`;
+        return { loadMission() {}, toggleExplore() {}, reset() {}, undo() {}, destroy() { containerEl.innerHTML = ""; } };
+      }
       return fn(containerEl, options);
+    },
+    listIds() {
+      return Array.from(registry.keys());
     },
     renderMath,
     renderRichText,
@@ -2315,6 +4034,8 @@
     mountContrastCard
   };
 
-  if (typeof global !== "undefined") global.Widgets = Widgets;
-  if (typeof module !== "undefined" && module.exports) module.exports = Widgets;
+  global.Widgets = Widgets;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = Widgets;
+  }
 })(typeof window !== "undefined" ? window : globalThis);
