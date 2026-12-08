@@ -27,6 +27,132 @@
   }
 
   /**
+   * Safely renders plain text with optional inline $...$ KaTeX segments.
+   * Uses textContent for prose so < and > never break HTML.
+   */
+  function renderRichText(container, text) {
+    if (!container) return;
+    container.textContent = "";
+    const parts = String(text ?? "").split(/(\$[^$]+\$)/g);
+    parts.forEach((part) => {
+      if (!part) return;
+      if (part.startsWith("$") && part.endsWith("$") && part.length > 2) {
+        const span = document.createElement("span");
+        renderMath(span, part.slice(1, -1), false);
+        container.append(span);
+      } else {
+        container.append(document.createTextNode(part));
+      }
+    });
+  }
+
+  /**
+   * Renders compact declarative ProblemObject.svgData to crisp CSS-variable-styled inline SVG.
+   * Supports: numberLine, coordGrid, rightTriangle, anglePair, circle, cylinder.
+   */
+  function renderProblemSvg(svgData) {
+    if (!svgData || !svgData.type) return "";
+    const p = svgData.params || {};
+
+    if (svgData.type === "numberLine") {
+      const min = p.min !== undefined ? p.min : -10;
+      const max = p.max !== undefined ? p.max : 10;
+      const b = p.boundary !== undefined ? p.boundary : 0;
+      const toX = (v) => 30 + ((v - min) / (max - min)) * 340;
+      const bx = toX(b);
+      let ticks = "";
+      for (let v = min; v <= max; v += 2) {
+        const x = toX(v);
+        ticks += `<line x1="${x}" y1="36" x2="${x}" y2="46" stroke="${v === 0 ? "var(--svg-axis)" : "var(--svg-grid)"}" stroke-width="${v === 0 ? 2 : 1}"/>`;
+        ticks += `<text x="${x}" y="60" text-anchor="middle" font-size="10" fill="var(--text-muted)" class="tabular">${v}</text>`;
+      }
+      const rayEnd = p.direction === "right" ? 378 : 22;
+      const arrow = p.direction === "right"
+        ? `<polygon points="384,41 374,36 374,46" fill="var(--accent-teal)"/>`
+        : `<polygon points="16,41 26,36 26,46" fill="var(--accent-teal)"/>`;
+      const circleFill = p.inclusive ? "var(--accent-teal)" : "var(--bg-card)";
+      return `<svg viewBox="0 0 400 72" width="400" height="72" role="img" aria-label="Number line graph" style="max-width:100%; height:auto; display:block; margin:0.5rem auto;">
+        <line x1="20" y1="41" x2="380" y2="41" stroke="var(--svg-axis)" stroke-width="1.8"/>
+        ${ticks}
+        <line x1="${bx}" y1="41" x2="${rayEnd}" y2="41" stroke="var(--accent-teal)" stroke-width="4"/>
+        ${arrow}
+        <circle cx="${bx}" cy="41" r="6" fill="${circleFill}" stroke="var(--accent-teal)" stroke-width="2.5"/>
+        <text x="${bx}" y="25" text-anchor="middle" font-size="11" font-weight="700" fill="var(--accent-teal)" class="tabular">${b}</text>
+      </svg>`;
+    }
+
+    if (svgData.type === "coordGrid") {
+      return renderPrintCoordGrid({ size: 210, points: p.points || [] });
+    }
+
+    if (svgData.type === "rightTriangle") {
+      return `<svg viewBox="0 0 280 150" width="280" height="150" role="img" aria-label="Right triangle diagram" style="max-width:100%; height:auto; display:block; margin:0.45rem auto;">
+        <polygon points="65,122 225,122 65,30" fill="var(--tint-teal)" stroke="var(--svg-axis)" stroke-width="2"/>
+        <rect x="65" y="108" width="14" height="14" fill="none" stroke="var(--accent-crimson)" stroke-width="1.8"/>
+        <text x="54" y="80" text-anchor="end" font-size="13" font-weight="700" fill="var(--text-primary)">${p.a}</text>
+        <text x="145" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text-primary)">${p.b}</text>
+        <text x="160" y="66" text-anchor="start" font-size="13" font-weight="700" fill="var(--accent-crimson)">${p.c}</text>
+      </svg>`;
+    }
+
+    if (svgData.type === "circle") {
+      const dim = p.showDiameter ? `d = ${2 * p.r}` : `r = ${p.r}`;
+      const line = p.showDiameter
+        ? `<line x1="60" y1="68" x2="160" y2="68" stroke="var(--accent-crimson)" stroke-width="2.5"/>`
+        : `<line x1="110" y1="68" x2="160" y2="68" stroke="var(--accent-teal)" stroke-width="2.5"/>`;
+      return `<svg viewBox="0 0 220 136" width="220" height="136" role="img" aria-label="Circle diagram" style="max-width:100%; height:auto; display:block; margin:0.45rem auto;">
+        <circle cx="110" cy="68" r="50" fill="var(--tint-indigo)" stroke="var(--accent-indigo)" stroke-width="2"/>
+        ${line}
+        <circle cx="110" cy="68" r="3" fill="var(--svg-axis)"/>
+        <text x="${p.showDiameter ? 110 : 135}" y="58" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text-primary)">${dim}</text>
+      </svg>`;
+    }
+
+    if (svgData.type === "cylinder") {
+      const dim = p.showDiameter ? `d = ${2 * p.r}` : `r = ${p.r}`;
+      return `<svg viewBox="0 0 220 150" width="220" height="150" role="img" aria-label="Cylinder diagram" style="max-width:100%; height:auto; display:block; margin:0.45rem auto;">
+        <ellipse cx="100" cy="34" rx="46" ry="14" fill="var(--tint-indigo)" stroke="var(--accent-indigo)" stroke-width="2"/>
+        <line x1="54" y1="34" x2="54" y2="114" stroke="var(--accent-indigo)" stroke-width="2"/>
+        <line x1="146" y1="34" x2="146" y2="114" stroke="var(--accent-indigo)" stroke-width="2"/>
+        <path d="M54 114 A46 14 0 0 0 146 114" fill="none" stroke="var(--accent-indigo)" stroke-width="2"/>
+        <path d="M54 114 A46 14 0 0 1 146 114" fill="none" stroke="var(--svg-grid)" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <line x1="${p.showDiameter ? 54 : 100}" y1="34" x2="146" y2="34" stroke="var(--accent-crimson)" stroke-width="2"/>
+        <text x="100" y="16" text-anchor="middle" font-size="12" font-weight="700" fill="var(--accent-crimson)">${dim}</text>
+        <text x="158" y="78" font-size="12" font-weight="700" fill="var(--text-primary)">h = ${p.h}</text>
+      </svg>`;
+    }
+
+    if (svgData.type === "anglePair") {
+      if (p.kind === "vertical") {
+        return `<svg viewBox="0 0 260 120" width="260" height="120" role="img" aria-label="Vertical angles diagram" style="max-width:100%; height:auto; display:block; margin:0.45rem auto;">
+          <line x1="30" y1="22" x2="230" y2="98" stroke="var(--svg-axis)" stroke-width="2"/>
+          <line x1="30" y1="98" x2="230" y2="22" stroke="var(--svg-axis)" stroke-width="2"/>
+          <text x="64" y="64" text-anchor="middle" font-size="11" font-weight="700" fill="var(--accent-teal)">Angle 1</text>
+          <text x="196" y="64" text-anchor="middle" font-size="11" font-weight="700" fill="var(--accent-teal)">Angle 2</text>
+        </svg>`;
+      }
+      if (p.kind === "comp") {
+        return `<svg viewBox="0 0 220 120" width="220" height="120" role="img" aria-label="Complementary angles diagram" style="max-width:100%; height:auto; display:block; margin:0.45rem auto;">
+          <line x1="45" y1="100" x2="190" y2="100" stroke="var(--svg-axis)" stroke-width="2"/>
+          <line x1="45" y1="100" x2="45" y2="18" stroke="var(--svg-axis)" stroke-width="2"/>
+          <line x1="45" y1="100" x2="155" y2="30" stroke="var(--accent-indigo)" stroke-width="2"/>
+          <rect x="45" y="86" width="14" height="14" fill="none" stroke="var(--accent-crimson)" stroke-width="1.6"/>
+          <text x="95" y="45" font-size="11" font-weight="700" fill="var(--accent-teal)">∠1</text>
+          <text x="132" y="86" font-size="11" font-weight="700" fill="var(--accent-indigo)">∠2</text>
+        </svg>`;
+      }
+      return `<svg viewBox="0 0 260 100" width="260" height="100" role="img" aria-label="Supplementary angles diagram" style="max-width:100%; height:auto; display:block; margin:0.45rem auto;">
+        <line x1="20" y1="80" x2="240" y2="80" stroke="var(--svg-axis)" stroke-width="2"/>
+        <line x1="130" y1="80" x2="185" y2="18" stroke="var(--accent-indigo)" stroke-width="2"/>
+        <text x="86" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="var(--accent-teal)">∠1</text>
+        <text x="176" y="66" text-anchor="middle" font-size="11" font-weight="700" fill="var(--accent-indigo)">∠2</text>
+      </svg>`;
+    }
+
+    return "";
+  }
+
+  /**
    * Converts raw learner input (e.g. -3/4x + 5/2, (-3)^2, 6sqrt(2), 2.5*10^-4, x <= -4)
    * into calm KaTeX preview LaTeX; returns null if mid-edit/unparseable.
    */
@@ -96,7 +222,7 @@
         onclick: () => options.onPin && options.onPin({ skill: data.skill, seed: 1001, mode: "practice", context: "Worked Example: " + data.id })
       })
     );
-    header.firstChild.innerHTML = `<span class="badge badge-indigo">${data.skill}</span> <strong>Predict-Before-Reveal Example</strong>`;
+    header.firstChild.innerHTML = `<span class="badge badge-indigo">${data.skill}</span> <strong>Try-It Example</strong>`;
     card.append(header);
 
     const promptDiv = el("div", { class: "prompt-box" });
@@ -191,7 +317,7 @@
       card.innerHTML = "";
       const header = el("div", { class: "card-header" });
       const titleWrap = el("div");
-      titleWrap.innerHTML = `<span class="badge badge-crimson">${prob.skill}</span> <strong>Spot the Illegal Step</strong>`;
+      titleWrap.innerHTML = `<span class="badge badge-crimson">${prob.skill}</span> <strong>Find the Mistake</strong>`;
       const actions = el("div", { class: "no-print", style: "display:flex; gap:0.4rem;" });
       actions.append(
         el("button", {
@@ -284,7 +410,7 @@
 
     const card = el("div", { class: "card", "data-component": "word-scaffold" });
     const header = el("div", { class: "card-header" });
-    header.innerHTML = `<div><span class="badge badge-indigo">${problem.skill}</span> <strong>4-Box Word-Problem Scaffolder</strong></div>`;
+    header.innerHTML = `<div><span class="badge badge-indigo">${problem.skill}</span> <strong>Step-by-Step Word Problem</strong></div>`;
     header.append(
       el("button", {
         class: "btn btn-sm btn-ghost no-print",
@@ -385,7 +511,7 @@
     function render() {
       card.innerHTML = "";
       const header = el("div", { class: "card-header" });
-      header.innerHTML = `<div><span class="badge badge-teal">${prob.skill}</span> <strong>Inline Concept Check</strong></div>`;
+      header.innerHTML = `<div><span class="badge badge-teal">${prob.skill}</span> <strong>Quick Check</strong></div>`;
       const topBtns = el("div", { class: "no-print", style: "display:flex; gap:0.4rem;" });
       topBtns.append(
         el("button", {
@@ -413,9 +539,14 @@
       const pMath = el("div", { class: "prompt-math" });
       renderMath(pMath, prob.promptLatex, true);
       pBox.append(pMath);
+      if (prob.svgData) {
+        const svgWrap = el("div", { html: renderProblemSvg(prob.svgData) });
+        pBox.append(svgWrap);
+      }
       card.append(pBox);
 
       let inputEl = null;
+      let selectedChoice = null;
       const previewEl = el("div", { class: "preview-strip no-print" });
       previewEl.innerHTML = `<span class="preview-label">Preview</span><span class="preview-math muted">Type your answer below</span>`;
 
@@ -437,6 +568,7 @@
       }
 
       function currentAnsVal() {
+        if (prob.inputType === "choice4") return selectedChoice || "";
         if (prob.inputType === "multi_select") {
           return selectedMulti.size ? Array.from(selectedMulti).sort((a, b) => a - b).join(", ") : "none";
         }
@@ -446,7 +578,24 @@
       const fb = el("div");
       const hintWrap = el("div");
 
-      if (prob.inputType === "multi_select") {
+      if (prob.inputType === "choice4" && Array.isArray(prob.choices)) {
+        const cg = el("div", { class: "choice-grid no-print" });
+        prob.choices.forEach((c) => {
+          const tile = el("button", { class: "choice-tile", type: "button" });
+          const badge = el("span", { class: "badge" }, c.id);
+          const mSpan = el("span");
+          renderMath(mSpan, c.latex, false);
+          tile.append(badge, mSpan);
+          tile.addEventListener("click", () => {
+            selectedChoice = c.id;
+            cg.querySelectorAll(".choice-tile").forEach((t) => t.classList.remove("selected"));
+            tile.classList.add("selected");
+            checkAnswer();
+          });
+          cg.append(tile);
+        });
+        card.append(cg);
+      } else if (prob.inputType === "multi_select") {
         const row = el("div", { class: "multi-select-row no-print" });
         [2, 3, 5, 9, 10].forEach((d) => {
           const b = el("button", {
@@ -484,7 +633,7 @@
       }
 
       const ansRow = el("div", { class: "answer-row no-print" });
-      if (prob.inputType !== "multi_select") {
+      if (prob.inputType !== "multi_select" && prob.inputType !== "choice4") {
         inputEl = el("input", { class: "input", type: "text", placeholder: "Enter exact answer...", "aria-label": "Answer input" });
         inputEl.addEventListener("input", () => updatePreview(inputEl.value));
         inputEl.addEventListener("keydown", (e) => {
@@ -502,7 +651,8 @@
           renderHints();
         }
       }, "Hint");
-      ansRow.append(checkBtn, hintBtn);
+      if (prob.inputType !== "choice4") ansRow.append(checkBtn);
+      ansRow.append(hintBtn);
       card.append(ansRow, fb, hintWrap);
 
       function renderHints() {
@@ -1347,8 +1497,15 @@
             <text x="${precConst ? 510 : 430}" y="112" text-anchor="middle" font-size="20" font-weight="700" fill="var(--text-primary)">${revealedB ? `${prodB >= 0 ? "+" + prodB : prodB}` : "Click to multiply"}</text>
           </g>
         </svg>`;
-        stage.querySelector("#area-a").addEventListener("click", () => { revealedA = true; render(); });
-        stage.querySelector("#area-b").addEventListener("click", () => { revealedB = true; render(); });
+        const bindArea = (sel, fn) => {
+          const node = stage.querySelector(sel);
+          node.addEventListener("click", fn);
+          node.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); }
+          });
+        };
+        bindArea("#area-a", () => { revealedA = true; render(); });
+        bindArea("#area-b", () => { revealedB = true; render(); });
         const strip = el("div", { class: "widget-prompt-strip", "aria-live": "polite" });
         if (revealedA && revealedB) {
           const finalC = precConst + prodB;
@@ -1387,8 +1544,9 @@
       activePreset = idx;
       history = [];
       if (idx === 0) {
-        current = { mode: "linear", lx: 5, lc: -3, rx: 2, rc: 9, scale: 1 };
-        msg = "Choose an honest operation applied to BOTH sides (try Subtract 2x, then Add 3).";
+        const F = global.Engine.MathTypes.Fraction;
+        current = { mode: "linear", lx: F.from(5), lc: F.from(-3), rx: F.from(2), rc: F.from(9) };
+        msg = "Choose an operation applied to BOTH sides (try Subtract 2x, then Add 3).";
       } else if (idx === 1) {
         current = { mode: "frac", tex: "\\frac{2}{3}x - 4 = \\frac{1}{2}x + 1", cleared: false };
         msg = "Click 'Multiply All Terms by LCD = 6' and watch how the standalone constants (-4 and +1) scale too!";
@@ -1400,7 +1558,7 @@
     }
 
     function fmtSide(x, c) {
-      const e = new global.Engine.MathTypes.LinearExpr(x === 0 ? new Map() : new Map([["x", global.Engine.MathTypes.Fraction.from(x)]]), global.Engine.MathTypes.Fraction.from(c));
+      const e = new global.Engine.MathTypes.LinearExpr(x.isZero() ? new Map() : new Map([["x", x]]), c);
       return e.toLatex();
     }
 
@@ -1429,30 +1587,35 @@
 
       if (current.mode === "linear") {
         // Honest Balance SVG + Operation Buttons
+        const fmtSidePlain = (x, c) => {
+          const e = new global.Engine.MathTypes.LinearExpr(x.isZero() ? new Map() : new Map([["x", x]]), c);
+          return e.toCanonical();
+        };
         const eqTex = `${fmtSide(current.lx, current.lc)} = ${fmtSide(current.rx, current.rc)}`;
         stage.innerHTML = `<svg viewBox="0 0 700 130" role="img" aria-label="Balanced Equation Hanger">
           <line x1="120" y1="68" x2="580" y2="68" stroke="var(--svg-axis)" stroke-width="3"/>
           <polygon points="350,68 334,108 366,108" fill="var(--accent-indigo)"/>
           <rect x="130" y="24" width="190" height="36" rx="8" fill="var(--tint-teal)" stroke="var(--accent-teal)" stroke-width="1.8"/>
           <rect x="380" y="24" width="190" height="36" rx="8" fill="var(--tint-indigo)" stroke="var(--accent-indigo)" stroke-width="1.8"/>
-          <text x="225" y="47" text-anchor="middle" font-size="15" font-weight="700" fill="var(--text-primary)">LHS = ${current.lx}x ${current.lc >= 0 ? "+" : "-"} ${Math.abs(current.lc)}</text>
-          <text x="475" y="47" text-anchor="middle" font-size="15" font-weight="700" fill="var(--text-primary)">RHS = ${current.rx}x ${current.rc >= 0 ? "+" : "-"} ${Math.abs(current.rc)}</text>
+          <text x="225" y="47" text-anchor="middle" font-size="14" font-weight="700" fill="var(--text-primary)">Left: ${fmtSidePlain(current.lx, current.lc)}</text>
+          <text x="475" y="47" text-anchor="middle" font-size="14" font-weight="700" fill="var(--text-primary)">Right: ${fmtSidePlain(current.rx, current.rc)}</text>
         </svg>
         <div class="u4-eq math-display" style="text-align:center; margin-top:0.5rem;"></div>`;
         renderMath(stage.querySelector(".u4-eq"), eqTex, true);
 
+        const F = global.Engine.MathTypes.Fraction;
         const ops = el("div", { class: "no-print", style: "display:flex; gap:0.45rem; flex-wrap:wrap; margin-top:0.75rem;" });
         const applyOp = (label, fn) => {
           history.push({ ...current });
           fn();
-          msg = `Applied "${label}" honestly to BOTH sides.`;
+          msg = `Applied "${label}" to BOTH sides.`;
           render();
         };
         ops.append(
-          el("button", { class: "btn btn-sm", type: "button", onclick: () => applyOp("Subtract 2x", () => { current.lx -= 2; current.rx -= 2; }) }, "Subtract 2x"),
-          el("button", { class: "btn btn-sm", type: "button", onclick: () => applyOp("Add 3", () => { current.lc += 3; current.rc += 3; }) }, "Add 3"),
-          el("button", { class: "btn btn-sm", type: "button", onclick: () => applyOp("Add 5 (Legal but messy!)", () => { current.lc += 5; current.rc += 5; }) }, "Add 5"),
-          el("button", { class: "btn btn-sm btn-primary", type: "button", onclick: () => applyOp("Divide by 3", () => { current.lx /= 3; current.lc /= 3; current.rx /= 3; current.rc /= 3; }) }, "Divide Both Sides by 3"),
+          el("button", { class: "btn btn-sm", type: "button", onclick: () => applyOp("Subtract 2x", () => { current.lx = current.lx.sub(F.from(2)); current.rx = current.rx.sub(F.from(2)); }) }, "Subtract 2x"),
+          el("button", { class: "btn btn-sm", type: "button", onclick: () => applyOp("Add 3", () => { current.lc = current.lc.add(F.from(3)); current.rc = current.rc.add(F.from(3)); }) }, "Add 3"),
+          el("button", { class: "btn btn-sm", type: "button", onclick: () => applyOp("Add 5 (Legal, just messier!)", () => { current.lc = current.lc.add(F.from(5)); current.rc = current.rc.add(F.from(5)); }) }, "Add 5"),
+          el("button", { class: "btn btn-sm btn-primary", type: "button", onclick: () => applyOp("Divide by 3", () => { const three = F.from(3); current.lx = current.lx.div(three); current.lc = current.lc.div(three); current.rx = current.rx.div(three); current.rc = current.rc.div(three); }) }, "Divide Both Sides by 3"),
           el("button", { class: "btn btn-sm", type: "button", disabled: history.length === 0 ? "true" : null, onclick: () => { current = history.pop(); msg = "Undid last step."; render(); } }, "Undo")
         );
         shell.append(stage, ops, el("div", { class: "widget-prompt-strip", "aria-live": "polite" }, msg));
@@ -2141,8 +2304,10 @@
       return fn(containerEl, options);
     },
     renderMath,
+    renderRichText,
     rawInputToLatex,
     renderPrintCoordGrid,
+    renderProblemSvg,
     mountWorkedExample,
     mountErrorDebugger,
     mountWordScaffold,

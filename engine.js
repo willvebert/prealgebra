@@ -2534,16 +2534,16 @@
   ];
 
   const SKILLS = {
-    "U0.S1": { unit: 0, title: "Multiplication & division fact automaticity", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: [], contextKeys: [], readinessDomain: "A", keyRuleLatex: "a \\cdot b = b \\cdot a \\text{ and } (a \\cdot b) \\div a = b", miniExampleLatex: "7 \\times 8 = 56,\\; 56 \\div 7 = 8" },
+    "U0.S1": { unit: 0, title: "Multiplication & division facts", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: [], contextKeys: [], readinessDomain: "A", keyRuleLatex: "a \\cdot b = b \\cdot a \\text{ and } (a \\cdot b) \\div a = b", miniExampleLatex: "7 \\times 8 = 56,\\; 56 \\div 7 = 8" },
     "U0.S2": { unit: 0, title: "Divisibility rules (2, 3, 5, 9, 10) & factor pairs", mobileMode: "multi_select", hasPiKey: false, allowCalcDesktop: false, refreshers: ["U0.S1"], contextKeys: [], readinessDomain: "A", keyRuleLatex: "3 \\mid n \\iff 3 \\mid \\text{sum of digits}(n)", miniExampleLatex: "51: 5 + 1 = 6 \\implies 51 = 3 \\cdot 17" },
     "U0.S3": { unit: 0, title: "Prime factorization", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: ["U0.S2"], contextKeys: ["·", "^", "2", "3"], readinessDomain: "A", keyRuleLatex: "\\text{Split every composite leaf until all bases are prime}", miniExampleLatex: "72 = 8 \\cdot 9 = 2^3 \\cdot 3^2" },
     "U0.S4": { unit: 0, title: "GCF & LCM of two numbers", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: ["U0.S3"], contextKeys: [], readinessDomain: "A", keyRuleLatex: "\\text{GCF: shared primes (min exp)};\\; \\text{LCM: all primes (max exp)}", miniExampleLatex: "\\text{GCF}(18, 24) = 6,\\; \\text{LCM}(18, 24) = 72" },
 
-    "U1.S1": { unit: 1, title: "Directed magnitude & absolute value", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: [], contextKeys: [], readinessDomain: "A", keyRuleLatex: "|-a| = a,\\; -|a| = -a,\\; -(-a) = a \\; (a > 0)", miniExampleLatex: "|-7| = 7,\\; -|-7| = -7" },
-    "U1.S2": { unit: 1, title: "Integer addition & subtraction", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: ["U1.S1"], contextKeys: [], readinessDomain: "A", keyRuleLatex: "a - (-b) = a + b;\\; -a - b = -(a + b)", miniExampleLatex: "-6 - 4 = -10,\\; 3 - (-4) = 7" },
-    "U1.S3": { unit: 1, title: "Integer multiplication, division & zero rules", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: ["U0.S1", "U1.S2"], contextKeys: ["Undefined", "−", "/", "0"], readinessDomain: "A", keyRuleLatex: "\\frac{0}{k} = 0,\\; \\frac{k}{0} = \\text{Undefined} \\; (k \\neq 0)", miniExampleLatex: "0 \\div (-7) = 0,\\; (-7) \\div 0 = \\text{Undefined}" },
-    "U1.S4": { unit: 1, title: "Sign-exponent traps", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: ["U1.S3"], contextKeys: [], readinessDomain: "A", keyRuleLatex: "-a^2 = -(a \\cdot a) \\neq (-a)^2 = (-a)(-a)", miniExampleLatex: "-3^2 = -9,\\; (-3)^2 = 9" },
-    "U1.S5": { unit: 1, title: "GEMS / Order of operations with negatives", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: ["U1.S2", "U1.S4"], contextKeys: [], readinessDomain: "A", keyRuleLatex: "\\text{Grouping (incl. }|\\cdot|\\text{ and fraction bars)} \\to \\text{Exp} \\to \\text{MD (L}\to\\text{R)} \\to \\text{AS (L}\to\\text{R)}", miniExampleLatex: "\\frac{-12 + 4}{-2} = \\frac{-8}{-2} = 4" },
+    "U1.S1": { unit: 1, title: "Signed numbers & absolute value", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: [], contextKeys: [], readinessDomain: "A", keyRuleLatex: "|-a| = a,\\; -|a| = -a,\\; -(-a) = a \\; (a > 0)", miniExampleLatex: "|-7| = 7,\\; -|-7| = -7" },
+    "U1.S2": { unit: 1, title: "Adding & subtracting integers", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: ["U1.S1"], contextKeys: [], readinessDomain: "A", keyRuleLatex: "a - (-b) = a + b;\\; -a - b = -(a + b)", miniExampleLatex: "-6 - 4 = -10,\\; 3 - (-4) = 7" },
+    "U1.S3": { unit: 1, title: "Multiplying, dividing & zero rules", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: ["U0.S1", "U1.S2"], contextKeys: ["Undefined", "−", "/", "0"], readinessDomain: "A", keyRuleLatex: "\\frac{0}{k} = 0,\\; \\frac{k}{0} = \\text{Undefined} \\; (k \\neq 0)", miniExampleLatex: "0 \\div (-7) = 0,\\; (-7) \\div 0 = \\text{Undefined}" },
+    "U1.S4": { unit: 1, title: "Exponents with negative signs", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: ["U1.S3"], contextKeys: [], readinessDomain: "A", keyRuleLatex: "-a^2 = -(a \\cdot a) \\neq (-a)^2 = (-a)(-a)", miniExampleLatex: "-3^2 = -9,\\; (-3)^2 = 9" },
+    "U1.S5": { unit: 1, title: "Order of operations (GEMS) with negatives", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: ["U1.S2", "U1.S4"], contextKeys: [], readinessDomain: "A", keyRuleLatex: "\\text{Grouping (incl. }|\\cdot|\\text{ and fraction bars)} \\to \\text{Exp} \\to \\text{MD (L}\\to\\text{R)} \\to \\text{AS (L}\\to\\text{R)}", miniExampleLatex: "\\frac{-12 + 4}{-2} = \\frac{-8}{-2} = 4" },
 
     "U2.S1": { unit: 2, title: "Reducing fractions via GCF & sign normalization", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: ["U0.S4", "U1.S3"], contextKeys: [], readinessDomain: "A", keyRuleLatex: "\\frac{-a}{-b} = \\frac{a}{b},\\; \\frac{a}{-b} = -\\frac{a}{b}", miniExampleLatex: "\\frac{-18}{24} = -\\frac{3}{4}" },
     "U2.S2": { unit: 2, title: "Adding & subtracting signed fractions", mobileMode: "keypad", hasPiKey: false, allowCalcDesktop: false, refreshers: ["U0.S4", "U1.S2"], contextKeys: [], readinessDomain: "A", keyRuleLatex: "\\frac{a}{b} \\pm \\frac{c}{d} = \\frac{ad \\pm bc}{bd} \\text{ (scale to LCD first)}", miniExampleLatex: "-\\frac{2}{3} + \\frac{1}{4} = \\frac{-8 + 3}{12} = -\\frac{5}{12}" },
@@ -2662,6 +2662,51 @@
     return shuffled;
   }
 
+  const DIGIT_SUP = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "-": "⁻" };
+
+  function cleanPlainMath(str) {
+    if (typeof str !== "string" || !str) return "";
+    let out = str
+      .replace(/^Hint 1 \(First Move\):/, "Hint 1:")
+      .replace(/^Hint 2 \(Halfway Checkpoint\):/, "Hint 2:")
+      .replace(/\\text\{([^{}]*)\}/g, "$1")
+      .replace(/\\left\(/g, "(")
+      .replace(/\\right\)/g, ")")
+      .replace(/\\times/g, "×")
+      .replace(/\\cdot/g, "·")
+      .replace(/\\div/g, "÷")
+      .replace(/\\le\b/g, "≤")
+      .replace(/\\ge\b/g, "≥")
+      .replace(/\\neq\b/g, "≠")
+      .replace(/\\pm\b/g, "±")
+      .replace(/\\pi\b/g, "π")
+      .replace(/\\implies\b/g, "→")
+      .replace(/\\to\b/g, "→")
+      .replace(/\\approx\b/g, "≈")
+      .replace(/\\quad|\\;/g, " ");
+
+    // Convert ^{n} exponents to clean Unicode superscripts BEFORE \frac so denominators have no nested braces
+    out = out.replace(/\^\{([0-9-]+)\}/g, (_, exp) =>
+      Array.from(exp).map((ch) => DIGIT_SUP[ch] || ch).join("")
+    );
+    out = out.replace(/\^\{([^{}]+)\}/g, "^($1)");
+
+    // Convert \frac{a}{b} (iteratively for any nesting)
+    for (let i = 0; i < 3; i++) {
+      out = out.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, (_, num, den) => {
+        const simpleNum = /^-?[a-zA-Z0-9⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+$/.test(num.trim());
+        const simpleDen = /^-?[a-zA-Z0-9⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+$/.test(den.trim());
+        return `${simpleNum ? num.trim() : "(" + num.trim() + ")"}/${simpleDen ? den.trim() : "(" + den.trim() + ")"}`;
+      });
+    }
+
+    // Convert \sqrt{x}
+    out = out.replace(/\\sqrt\{([^{}]+)\}/g, (_, inner) => {
+      return /^[a-zA-Z0-9]+$/.test(inner.trim()) ? `√${inner.trim()}` : `√(${inner.trim()})`;
+    });
+    return out;
+  }
+
   function makeProblem(skillId, seed, mode, variant, spec) {
     const meta = SKILLS[skillId];
     const choices = spec.choices || null;
@@ -2687,14 +2732,14 @@
       hasPiKey: spec.hasPiKey !== undefined ? Boolean(spec.hasPiKey) : meta.hasPiKey,
       embedGrid: Boolean(spec.embedGrid),
       inputType: spec.inputType || answer.type,
-      promptText: spec.promptText,
+      promptText: cleanPlainMath(spec.promptText),
       promptLatex: spec.promptLatex,
       svgData: spec.svgData || null,
       answer,
-      hints: spec.hints,
-      steps: spec.steps,
-      misconceptions: spec.misconceptions || [],
-      choices,
+      hints: (spec.hints || []).map(cleanPlainMath),
+      steps: (spec.steps || []).map((st) => ({ latex: st.latex, annotation: cleanPlainMath(st.annotation) })),
+      misconceptions: (spec.misconceptions || []).map((m) => ({ ...m, feedback: cleanPlainMath(m.feedback) })),
+      choices: choices ? choices.map((c) => ({ ...c, feedback: cleanPlainMath(c.feedback) })) : null,
       wordScaffold: spec.wordScaffold || null,
       proofCheck: spec.proofCheck || null,
       brokenIndex: spec.brokenIndex !== undefined ? spec.brokenIndex : null,

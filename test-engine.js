@@ -302,6 +302,16 @@ for (const skillId of Engine.SKILL_ORDER) {
       checkNoCorruption(p1.steps[k].latex, `${skillId}:${seed} steps[${k}].latex`);
     }
 
+    // Invariant 1B: Zero Raw LaTeX backslashes in plain-text fields (hints, promptText, annotations, feedback)
+    const rawLatexRe = /\\(times|frac|cdot|div|sqrt|text|le|ge|implies|neq|pm|pi|left|right|quad|approx|to)\b|\^\{/;
+    assert(!rawLatexRe.test(p1.promptText || ""), `Raw LaTeX in promptText on ${skillId}:${seed}: ${p1.promptText}`);
+    for (const h of p1.hints || []) {
+      assert(!rawLatexRe.test(h), `Raw LaTeX in hint on ${skillId}:${seed}: ${h}`);
+    }
+    for (const st of p1.steps || []) {
+      assert(!rawLatexRe.test(st.annotation || ""), `Raw LaTeX in step annotation on ${skillId}:${seed}: ${st.annotation}`);
+    }
+
     // Invariant 2: 100% Self-Grade Pass
     const g = Engine.grade(p1, p1.answer.canonical);
     assert(g.status === "correct", `Self-grade failed on ${skillId}:${seed} canonical="${p1.answer.canonical}" -> ${g.status} (${g.feedback})`);

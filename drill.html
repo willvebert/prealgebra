@@ -63,7 +63,7 @@
         <div class="card-header" style="margin-bottom:0.5rem;">
           <div>
             <span id="drill-skill-badge" class="badge badge-indigo">U0.S1</span>
-            <span id="drill-box-badge" class="badge tabular">Box 1</span>
+            <span id="drill-box-badge" class="badge tabular">Level 1</span>
             <span id="drill-streak-badge" class="badge badge-teal tabular">Streak 0</span>
           </div>
           <button id="drill-pin-btn" class="btn btn-sm btn-ghost" type="button" aria-label="Pin for Check-In">
@@ -74,6 +74,7 @@
 
         <div id="drill-prompt-text" style="font-size:0.95rem;"></div>
         <div id="drill-prompt-math" class="prompt-math" style="text-align:center; padding:0.5rem 0;"></div>
+        <div id="drill-svg-area"></div>
       </div>
 
       <!-- Choice4 or Multi-Select Area -->
@@ -181,7 +182,7 @@
           const opt = document.createElement("option");
           const box = prof.skills[id]?.leitnerBox || 1;
           opt.value = id;
-          opt.textContent = `${id} (Box ${box}) — ${Engine.SKILLS[id].title.slice(0, 26)}`;
+          opt.textContent = `${id} (Lv ${box}) — ${Engine.SKILLS[id].title.slice(0, 26)}`;
           if (id === state.skillId) opt.selected = true;
           sel.append(opt);
         });
@@ -216,14 +217,17 @@
         coreGrid.innerHTML = "";
 
         const ctxKeys = (Engine.SKILLS[state.skillId] && Engine.SKILLS[state.skillId].contextKeys) || [];
-        const paddedCtx = ctxKeys.length ? ctxKeys.slice(0, 4) : ["(", ")", "^", "x"];
+        let paddedCtx = ctxKeys.length ? ctxKeys.slice(0, 4) : ["(", ")", "^", "x"];
+        if (state.skillId === "U5.S4") {
+          paddedCtx = ["<", "≤", " and ", " or "];
+        }
         while (paddedCtx.length < 4) paddedCtx.push("");
 
         paddedCtx.forEach((k) => {
           const b = document.createElement("button");
           b.type = "button";
           b.className = "kp-btn kp-btn-ctx";
-          b.textContent = k || "—";
+          b.textContent = k.trim() || "—";
           b.disabled = !k;
           b.addEventListener("click", () => {
             if (!k) return;
@@ -238,14 +242,14 @@
           ctxRow.append(b);
         });
 
+        // Symmetrical 4x4 numeric/operator grid + full-width bottom action row (Clear + Submit)
         const coreKeys = [
           "7", "8", "9", "/",
           "4", "5", "6", "-",
           "1", "2", "3", ".",
-          "0", "⌫", "Clear", "Submit"
+          "(", "0", ")", "⌫"
         ];
-        // Make Submit span 2? Keep clean 4x4 + Submit row
-        coreKeys.slice(0, 14).forEach((k) => {
+        coreKeys.forEach((k) => {
           const b = document.createElement("button");
           b.type = "button";
           b.className = "kp-btn";
@@ -261,6 +265,7 @@
         const clearBtn = document.createElement("button");
         clearBtn.type = "button";
         clearBtn.className = "kp-btn";
+        clearBtn.style.gridColumn = "span 2";
         clearBtn.textContent = "Clear";
         clearBtn.addEventListener("click", () => {
           state.rawInput = "";
@@ -286,10 +291,11 @@
         const prof = Sync.getProfile();
         const st = prof.skills[state.skillId] || { leitnerBox: 1, streak: 0 };
         document.getElementById("drill-skill-badge").textContent = state.skillId;
-        document.getElementById("drill-box-badge").textContent = `Box ${st.leitnerBox || 1}`;
+        document.getElementById("drill-box-badge").textContent = `Level ${st.leitnerBox || 1}`;
         document.getElementById("drill-streak-badge").textContent = `Streak ${st.streak || 0}`;
         document.getElementById("drill-prompt-text").textContent = state.problem.promptText;
         Widgets.renderMath(document.getElementById("drill-prompt-math"), state.problem.promptLatex, true);
+        document.getElementById("drill-svg-area").innerHTML = state.problem.svgData ? Widgets.renderProblemSvg(state.problem.svgData) : "";
         document.getElementById("drill-feedback").innerHTML = "";
 
         const choiceArea = document.getElementById("drill-choice-area");
@@ -499,6 +505,23 @@
 
       document.getElementById("drill-modal-backdrop").addEventListener("click", (e) => {
         if (e.target.id === "drill-modal-backdrop") e.currentTarget.classList.add("hidden");
+      });
+
+      // Physical keyboard support (for tablets/desktops) while keeping native mobile keyboards suppressed
+      document.addEventListener("keydown", (e) => {
+        if (!state.problem || state.problem.inputType === "choice4" || state.problem.inputType === "multi_select") return;
+        if (e.target && (e.target.tagName === "SELECT" || e.target.tagName === "INPUT")) return;
+        if (e.key === "Enter") {
+          e.preventDefault();
+          handleSubmit(state.rawInput);
+        } else if (e.key === "Backspace") {
+          e.preventDefault();
+          state.rawInput = state.rawInput.slice(0, -1);
+          updateInputDisplay();
+        } else if (/^[0-9+\-*/.^()=<>xyn,\s]$/.test(e.key) && !e.metaKey && !e.ctrlKey) {
+          state.rawInput += e.key;
+          updateInputDisplay();
+        }
       });
 
       // Service Worker registration + Update Banner

@@ -353,7 +353,11 @@
           if (reviewObj.userAns) {
             const att = document.createElement("div");
             att.className = "feedback feedback-needs_simplify";
-            att.innerHTML = `<strong>Saved Attempt:</strong> <code>${reviewObj.userAns}</code>`;
+            const lbl = document.createElement("strong");
+            lbl.textContent = "Saved Attempt: ";
+            const codeEl = document.createElement("code");
+            codeEl.textContent = reviewObj.userAns;
+            att.append(lbl, codeEl);
             modalCard.append(att);
           }
 
@@ -382,7 +386,7 @@
             const sol = document.createElement("div");
             sol.className = "prompt-box";
             sol.style.marginTop = "0.85rem";
-            sol.innerHTML = `<strong>Canonical Answer:</strong> <span id="rev-ans"></span>`;
+            sol.innerHTML = `<strong>Correct Answer:</strong> <span id="rev-ans"></span>`;
             Widgets.renderMath(sol.querySelector("#rev-ans"), prob.answer.latex, false);
             prob.steps.forEach((st) => {
               const row = document.createElement("div");
@@ -484,6 +488,12 @@
         const active7 = Sync.getRollingActiveDays(prof);
         const ds = prof.dailySession;
 
+        // Dynamically find next unmastered skill across Units 0–9
+        const nextSkill = Engine.SKILL_ORDER.find((id) => prof.skills[id]?.status !== "mastered") || "U9.S5";
+        const nextUnit = Engine.SKILLS[nextSkill].unit;
+        const nextSkillTitle = Engine.SKILLS[nextSkill].title;
+        const totalMastered = Engine.SKILL_ORDER.filter((id) => prof.skills[id]?.status === "mastered").length;
+
         const pips = Array.from({ length: 5 }, (_, i) => `<div class="consistency-pip ${i < active7 ? "filled" : ""}"></div>`).join("");
 
         mainEl.innerHTML = `
@@ -493,9 +503,12 @@
                 <span class="badge badge-teal">Today's Session</span>
                 <h1 style="margin-top:0.35rem;">Welcome back, ${name}</h1>
               </div>
-              <span class="badge tabular">${active7} / 5 sessions this rolling week</span>
+              <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                <span class="badge badge-indigo tabular">${totalMastered} / 51 skills mastered</span>
+                <span class="badge tabular">${active7} / 5 sessions this week</span>
+              </div>
             </div>
-            <p class="prose muted">Your weekly target adapts to your own pace—aim for 5 calm, focused sessions before your ${meta.checkinDay || "Sunday"} check-in.</p>
+            <p class="prose muted">Work at your own pace—aim for 5 focused sessions before your ${meta.checkinDay || "Sunday"} check-in.</p>
             <div class="consistency-track" aria-label="${active7} of 5 sessions completed this week">${pips}</div>
           </div>
 
@@ -504,28 +517,28 @@
             <div class="session-step ${ds.warmupDone ? "done" : ""}">
               <div>
                 <strong>1. 5-Min Warm-Up</strong>
-                <div class="muted" style="font-size:0.88rem;">Quick Unit 0 fluency facts or spiral review</div>
+                <div class="muted" style="font-size:0.88rem;">Quick Unit 0 facts or review</div>
               </div>
-              <button class="btn btn-sm ${ds.warmupDone ? "" : "btn-primary"}" id="step-warmup" type="button">${ds.warmupDone ? "Completed" : "Start Unit 0"}</button>
+              <button class="btn btn-sm ${ds.warmupDone ? "" : "btn-primary"}" id="step-warmup" type="button">${ds.warmupDone ? "Done" : "Start Warm-Up"}</button>
             </div>
             <div class="session-step ${ds.conceptDone ? "done" : ""}">
               <div>
-                <strong>2. Today's Concept (10–15 min)</strong>
-                <div class="muted" style="font-size:0.88rem;">Read the lesson, explore the SVG lab, and finish 2 inline checks</div>
+                <strong>2. Today's Lesson: Unit ${nextUnit} (${nextSkill})</strong>
+                <div class="muted" style="font-size:0.88rem;">${nextSkillTitle}</div>
               </div>
-              <button class="btn btn-sm ${ds.conceptDone ? "" : "btn-primary"}" id="step-concept" type="button">${ds.conceptDone ? "Completed" : "Open Unit 1 Lesson"}</button>
+              <button class="btn btn-sm ${ds.conceptDone ? "" : "btn-primary"}" id="step-concept" type="button">${ds.conceptDone ? "Done" : `Open ${nextSkill}`}</button>
             </div>
             <div class="session-step ${ds.masteryRepsDone ? "done" : ""}">
               <div>
-                <strong>3. Mastery Reps (15 min)</strong>
-                <div class="muted" style="font-size:0.88rem;">Reach 5 consecutive correct or 85% rolling accuracy</div>
+                <strong>3. Practice (${nextSkill})</strong>
+                <div class="muted" style="font-size:0.88rem;">Get 5 in a row right or 85% recent score to master this skill</div>
               </div>
-              <button class="btn btn-sm ${ds.masteryRepsDone ? "" : "btn-primary"}" id="step-reps" type="button">${ds.masteryRepsDone ? "Completed" : "Launch Practice"}</button>
+              <button class="btn btn-sm ${ds.masteryRepsDone ? "" : "btn-primary"}" id="step-reps" type="button">${ds.masteryRepsDone ? "Done" : "Start Practice"}</button>
             </div>
             <div class="session-step ${ds.phoneSprintPrompted ? "done" : ""}">
               <div>
                 <strong>4. Optional Phone Sprint (5 min)</strong>
-                <div class="muted" style="font-size:0.88rem;">Run a quick mobile drill later today using the sidebar QR</div>
+                <div class="muted" style="font-size:0.88rem;">Run a quick drill on your phone using the sidebar QR</div>
               </div>
               <button class="btn btn-sm" id="step-phone" type="button">${ds.phoneSprintPrompted ? "Logged" : "Mark Done"}</button>
             </div>
@@ -533,14 +546,14 @@
 
           <div class="grid-2">
             <div class="card">
-              <h3>Unit 0: Fluency Skill Check</h3>
-              <p class="muted" style="font-size:0.9rem;">16-item auto-graded Form A Practice Check. Score ≥ 85% to jump straight into Unit 1.</p>
-              <button class="btn btn-primary btn-sm" id="btn-go-u0-check" type="button">Take Unit 0 Practice Check</button>
+              <h3>Unit ${nextUnit} Practice Check (Form A)</h3>
+              <p class="muted" style="font-size:0.9rem;">Auto-graded self-check with a skill-by-skill score breakdown.</p>
+              <button class="btn btn-primary btn-sm" id="btn-go-u0-check" type="button">Take Unit ${nextUnit} Form A</button>
             </div>
             <div class="card">
-              <h3>Unit 1: Signed Numbers & GEMS</h3>
-              <p class="muted" style="font-size:0.9rem;">Directed vector number line, sign-exponent traps, and order of operations.</p>
-              <button class="btn btn-indigo btn-sm" id="btn-go-u1" type="button">Study Unit 1</button>
+              <h3>Up Next: ${nextSkill}</h3>
+              <p class="muted" style="font-size:0.9rem;">${nextSkillTitle}</p>
+              <button class="btn btn-indigo btn-sm" id="btn-go-u1" type="button">Jump to Unit ${nextUnit}</button>
             </div>
           </div>
         `;
@@ -554,11 +567,11 @@
         document.getElementById("step-concept").addEventListener("click", () => {
           prof.dailySession.conceptDone = true;
           Sync.saveProfile(prof);
-          state.view = "unit"; state.activeUnit = 1; state.activeSkill = "U1.S2"; state.unitTab = "lesson";
+          state.view = "unit"; state.activeUnit = nextUnit; state.activeSkill = nextSkill; state.unitTab = "lesson";
           renderApp();
         });
         document.getElementById("step-reps").addEventListener("click", () => {
-          state.view = "unit"; state.activeUnit = 1; state.activeSkill = "U1.S4"; state.unitTab = "practice";
+          state.view = "unit"; state.activeUnit = nextUnit; state.activeSkill = nextSkill; state.unitTab = "practice";
           renderApp();
         });
         document.getElementById("step-phone").addEventListener("click", () => {
@@ -567,11 +580,11 @@
           renderApp();
         });
         document.getElementById("btn-go-u0-check").addEventListener("click", () => {
-          state.view = "assess"; state.assessId = "U0"; state.assessForm = "A"; state.assessPrintMode = false;
+          state.view = "assess"; state.assessId = `U${nextUnit}`; state.assessForm = "A"; state.assessPrintMode = false;
           renderApp();
         });
         document.getElementById("btn-go-u1").addEventListener("click", () => {
-          state.view = "unit"; state.activeUnit = 1; state.activeSkill = "U1.S1"; state.unitTab = "lesson";
+          state.view = "unit"; state.activeUnit = nextUnit; state.activeSkill = nextSkill; state.unitTab = "lesson";
           renderApp();
         });
       }
@@ -704,7 +717,7 @@
               <div>
                 <span class="badge badge-indigo">${prob.skill}</span>
                 <span class="badge tabular">Streak: ${st.streak || 0}/5</span>
-                <span class="badge tabular">Rolling Accuracy: ${accPct}%</span>
+                <span class="badge tabular">Recent Score: ${accPct}%</span>
                 <span class="badge ${st.status === "mastered" ? "badge-teal" : ""}">${st.status}</span>
               </div>
               <div style="display:flex; gap:0.4rem;">
@@ -716,22 +729,29 @@
             <div class="prompt-box">
               <div>${prob.promptText}</div>
               <div id="prac-prompt-math" class="prompt-math"></div>
+              ${prob.svgData ? `<div style="margin-top:0.5rem;">${Widgets.renderProblemSvg(prob.svgData)}</div>` : ""}
             </div>
 
             <div id="prac-input-area"></div>
+            <div id="prac-calc-area"></div>
             <div id="prac-feedback"></div>
             <div id="prac-hints"></div>
           </div>
         `;
 
         Widgets.renderMath(document.getElementById("prac-prompt-math"), prob.promptLatex, true);
+        if (prob.allowCalculator) {
+          mountMiniCalculator(document.getElementById("prac-calc-area"));
+        }
 
         const inputArea = document.getElementById("prac-input-area");
         const fbEl = document.getElementById("prac-feedback");
         const hintsEl = document.getElementById("prac-hints");
         let inputEl = null;
+        let selectedChoiceId = null;
 
         function getAnswerValue() {
+          if (prob.inputType === "choice4") return selectedChoiceId || "";
           if (prob.inputType === "multi_select") {
             return state.practice.selectedMulti.size
               ? Array.from(state.practice.selectedMulti).sort((a, b) => a - b).join(", ")
@@ -740,7 +760,25 @@
           return inputEl ? inputEl.value : "";
         }
 
-        if (prob.inputType === "multi_select") {
+        if (prob.inputType === "choice4" && Array.isArray(prob.choices)) {
+          const cg = document.createElement("div");
+          cg.className = "choice-grid";
+          prob.choices.forEach((c) => {
+            const tile = document.createElement("button");
+            tile.type = "button";
+            tile.className = "choice-tile";
+            tile.innerHTML = `<span class="badge">${c.id}</span><span class="ch-m"></span>`;
+            Widgets.renderMath(tile.querySelector(".ch-m"), c.latex, false);
+            tile.addEventListener("click", () => {
+              selectedChoiceId = c.id;
+              cg.querySelectorAll(".choice-tile").forEach((t) => t.classList.remove("selected"));
+              tile.classList.add("selected");
+              submitPractice();
+            });
+            cg.append(tile);
+          });
+          inputArea.append(cg);
+        } else if (prob.inputType === "multi_select") {
           const row = document.createElement("div");
           row.className = "multi-select-row";
           [2, 3, 5, 9, 10].forEach((d) => {
@@ -838,12 +876,13 @@
         hintBtn.type = "button";
         hintBtn.id = "prac-hint-btn";
         hintBtn.className = "btn";
-        hintBtn.textContent = "Hint 1 (First Move)";
+        hintBtn.textContent = "Hint 1";
         hintBtn.addEventListener("click", () => {
           state.practice.hintTier = Math.min(3, state.practice.hintTier + 1);
           renderHints();
         });
-        ctrl.append(checkBtn, hintBtn);
+        if (prob.inputType !== "choice4") ctrl.append(checkBtn);
+        ctrl.append(hintBtn);
         inputArea.append(ctrl);
 
         function renderHints() {
@@ -852,13 +891,13 @@
           if (tier >= 1 && prob.hints[0]) {
             const d = document.createElement("div");
             d.className = "feedback feedback-needs_simplify";
-            d.textContent = prob.hints[0];
+            Widgets.renderRichText(d, prob.hints[0]);
             hintsEl.append(d);
           }
           if (tier >= 2 && prob.hints[1]) {
             const d = document.createElement("div");
             d.className = "feedback feedback-needs_simplify";
-            d.textContent = prob.hints[1];
+            Widgets.renderRichText(d, prob.hints[1]);
             hintsEl.append(d);
           }
           if (tier >= 3) {
@@ -896,7 +935,7 @@
             hintBtn.disabled = true;
             hintBtn.textContent = "Full Solution Shown";
           } else {
-            hintBtn.textContent = tier === 0 ? "Hint 1 (First Move)" : tier === 1 ? "Hint 2 (Halfway Checkpoint)" : "Show Full Solution";
+            hintBtn.textContent = tier === 0 ? "Hint 1" : tier === 1 ? "Hint 2" : "Show Full Solution";
           }
         }
 
@@ -1170,7 +1209,7 @@
             </div>
             <div>${p.promptText}</div>
             <div class="prompt-math" id="fa-m-${item.itemNumber}"></div>
-            ${p.embedGrid ? `<div class="embed-grid-box">${Widgets.renderPrintCoordGrid({ size: 220 })}</div>` : ""}
+            ${p.embedGrid ? `<div class="embed-grid-box">${Widgets.renderPrintCoordGrid({ size: 220 })}</div>` : p.svgData ? `<div>${Widgets.renderProblemSvg(p.svgData)}</div>` : ""}
             <div id="fa-in-${item.itemNumber}" style="margin-top:0.7rem;"></div>
             <div id="fa-calc-${item.itemNumber}"></div>
             <div id="fa-fb-${item.itemNumber}"></div>
@@ -1200,6 +1239,54 @@
               cg.append(btn);
             });
             inWrap.append(cg);
+          } else if (p.inputType === "multi_select") {
+            const row = document.createElement("div");
+            row.className = "multi-select-row";
+            const savedVal = String(answers[item.itemNumber] || "");
+            const activeSet = new Set(
+              savedVal && savedVal !== "none"
+                ? savedVal.split(",").map((s) => Number(s.trim())).filter(Boolean)
+                : []
+            );
+            let isNone = savedVal === "none";
+            const syncMulti = () => {
+              answers[item.itemNumber] = isNone ? "none" : activeSet.size ? Array.from(activeSet).sort((a, b) => a - b).join(", ") : "";
+              Sync.saveDraft(draftKeyName, answers);
+            };
+            [2, 3, 5, 9, 10].forEach((d) => {
+              const b = document.createElement("button");
+              b.type = "button";
+              b.className = "divisor-chip" + (activeSet.has(d) ? " active" : "");
+              b.textContent = String(d);
+              b.addEventListener("click", () => {
+                isNone = false;
+                if (activeSet.has(d)) activeSet.delete(d);
+                else activeSet.add(d);
+                row.querySelectorAll(".divisor-chip").forEach((elChip) => {
+                  const val = elChip.dataset.div;
+                  if (val === "none") elChip.classList.remove("active");
+                  else elChip.classList.toggle("active", activeSet.has(Number(val)));
+                });
+                syncMulti();
+              });
+              b.dataset.div = String(d);
+              row.append(b);
+            });
+            const noneBtn = document.createElement("button");
+            noneBtn.type = "button";
+            noneBtn.className = "divisor-chip" + (isNone ? " active" : "");
+            noneBtn.dataset.div = "none";
+            noneBtn.textContent = "None";
+            noneBtn.addEventListener("click", () => {
+              activeSet.clear();
+              isNone = !isNone;
+              row.querySelectorAll(".divisor-chip").forEach((elChip) => {
+                elChip.classList.toggle("active", elChip.dataset.div === "none" && isNone);
+              });
+              syncMulti();
+            });
+            row.append(noneBtn);
+            inWrap.append(row);
           } else {
             const inp = document.createElement("input");
             inp.type = "text";
@@ -1311,7 +1398,7 @@
             </div>
             <div style="font-size:0.92rem;">${p.promptText}</div>
             <div class="prompt-math" id="pr-m-${item.itemNumber}"></div>
-            ${p.embedGrid ? `<div class="embed-grid-box">${Widgets.renderPrintCoordGrid({ size: 210 })}</div>` : ""}
+            ${p.embedGrid ? `<div class="embed-grid-box">${Widgets.renderPrintCoordGrid({ size: 210 })}</div>` : p.svgData ? `<div>${Widgets.renderProblemSvg(p.svgData)}</div>` : ""}
             <div id="pr-calc-${item.itemNumber}"></div>
             ${state.assessShowKey
               ? `<div style="margin-top:0.5rem; border-top:1px dashed var(--border-subtle); padding-top:0.4rem;"><strong>Answer:</strong> <span id="pr-k-${item.itemNumber}"></span></div>`
@@ -1459,6 +1546,23 @@
             </div>
             <div id="m-pa2-msg"></div>
           </div>
+
+          <div class="card">
+            <h2>Full Desktop Backup (.json) & Mentor Settings</h2>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.85rem;">
+              <button id="m-json-export" class="btn btn-sm" type="button">Download .json Backup</button>
+              <label class="btn btn-sm" style="cursor:pointer;">
+                <span>Restore .json Backup</span>
+                <input id="m-json-import" type="file" accept=".json,application/json" style="display:none;">
+              </label>
+            </div>
+            <div class="answer-row" style="max-width:420px;">
+              <input id="m-new-pin" class="input" type="password" placeholder="New Mentor PIN (4+ chars)">
+              <button id="m-save-pin" class="btn btn-sm btn-indigo" type="button">Update PIN</button>
+            </div>
+            <div id="m-settings-msg" style="margin-top:0.5rem;"></div>
+            <div class="muted" style="font-size:0.78rem; margin-top:0.75rem;">Offline Cache Version: <span id="m-sw-ver">pa-suite-v1.0.3</span></div>
+          </div>
         `;
 
         const pinsList = document.getElementById("m-pins-list");
@@ -1468,7 +1572,17 @@
           allPins.forEach((pin) => {
             const row = document.createElement("div");
             row.className = "step-line";
-            row.innerHTML = `<div><strong>${pin.who}</strong> &middot; <span class="badge">${pin.skill}:${pin.seed}</span> <span class="muted">${pin.context}${pin.userAns ? " (Attempt: " + pin.userAns + ")" : ""}</span></div>`;
+            const info = document.createElement("div");
+            const strong = document.createElement("strong");
+            strong.textContent = pin.who;
+            const badge = document.createElement("span");
+            badge.className = "badge";
+            badge.textContent = `${pin.skill}:${pin.seed}`;
+            const ctx = document.createElement("span");
+            ctx.className = "muted";
+            ctx.textContent = ` ${pin.context}${pin.userAns ? " (Attempt: " + pin.userAns + ")" : ""}`;
+            info.append(strong, document.createTextNode(" · "), badge, ctx);
+            row.append(info);
             const openBtn = document.createElement("button");
             openBtn.type = "button";
             openBtn.className = "btn btn-sm btn-indigo";
@@ -1478,6 +1592,47 @@
             pinsList.append(row);
           });
         }
+
+        document.getElementById("m-json-export").addEventListener("click", () => {
+          const blob = new Blob([Sync.exportJsonBackup()], { type: "application/json" });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = `prealgebra-backup-${new Date().toISOString().slice(0, 10)}.json`;
+          a.click();
+          URL.revokeObjectURL(a.href);
+        });
+
+        document.getElementById("m-json-import").addEventListener("change", (ev) => {
+          const file = ev.target.files && ev.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const msg = document.getElementById("m-settings-msg");
+            try {
+              Sync.importJsonBackup(String(reader.result));
+              msg.className = "feedback feedback-correct";
+              msg.textContent = "Full desktop backup restored.";
+              updateHeaderAndSidebar();
+            } catch (err) {
+              msg.className = "feedback feedback-incorrect";
+              msg.textContent = err.message;
+            }
+          };
+          reader.readAsText(file);
+        });
+
+        document.getElementById("m-save-pin").addEventListener("click", async () => {
+          const msg = document.getElementById("m-settings-msg");
+          try {
+            await Sync.setMentorPin(document.getElementById("m-new-pin").value);
+            document.getElementById("m-new-pin").value = "";
+            msg.className = "feedback feedback-correct";
+            msg.textContent = "Mentor PIN updated on this device.";
+          } catch (err) {
+            msg.className = "feedback feedback-incorrect";
+            msg.textContent = err.message;
+          }
+        });
 
         document.getElementById("m-lock-btn").addEventListener("click", () => {
           Sync.lockMentor();

@@ -43,15 +43,15 @@
     units: {
       0: {
         unit: 0,
-        title: "Unit 0: Fluency Skill Check",
-        subtitle: "Fast mental recall of high-leverage multiplication facts, divisibility, prime factorization, and GCF/LCM.",
+        title: "Unit 0: Core Skills Check",
+        subtitle: "Quick recall of multiplication facts, divisibility rules, prime factorization, and GCF/LCM.",
         widgetId: "U0",
         overview:
-          "Before diving into signed algebra, check your automaticity on the four building blocks that power fraction reduction, GCF factoring, and quadratic factoring later. Score 85% or higher on the Unit 0 Form A Practice Check to move directly into Unit 1.",
+          "Before starting algebra, warm up the four number skills that power fractions and factoring later. Score 85% or higher on the Unit 0 Form A Practice Check to move right into Unit 1.",
         skills: {
           "U0.S1": {
             summary:
-              "Focus on the high-leverage cluster {6, 7, 8, 9, 12}. If a product stalls for more than 2 seconds, decompose it mentally—for example, 7 × 8 = (7 × 4) × 2 = 56.",
+              "Focus on the trickiest facts: 6, 7, 8, 9, and 12. If a product takes more than 2 seconds, split one factor mentally—like 7 × 8 = (7 × 4) × 2 = 56.",
             workedExample: {
               id: "u0-ex1",
               skill: "U0.S1",
@@ -129,7 +129,7 @@
           },
           "U0.S4": {
             summary:
-              "Keep GCF and LCM distinct by asking two clear questions: GCF = 'What is the largest number that divides BOTH?' (smaller or equal). LCM = 'What is the smallest positive number BOTH divide into?' (larger or equal).",
+              "GCF (Greatest Common Factor) is the largest number that divides both numbers. LCM (Least Common Multiple) is the smallest positive number both divide into.",
             contrastCard: {
               id: "u0-cc1",
               skill: "U0.S4",
@@ -171,7 +171,7 @@
           },
           "U1.S2": {
             summary:
-              "Use directed vectors on a number line: adding moves tail-to-tip, and subtracting rotates the second vector 180° (a - b ≡ a + (-b)). Two negatives add further negative (-6 - 4 = -10).",
+              "Picture adding and subtracting as arrows on a number line. Subtracting flips the second arrow around (a − b = a + (−b)), so two negatives move further left: −6 − 4 = −10.",
             workedExample: {
               id: "u1-ex2",
               skill: "U1.S2",
@@ -238,7 +238,7 @@
           },
           "U1.S5": {
             summary:
-              "GEMS stands for Grouping (parentheses, brackets, absolute value bars, AND fraction bars), Exponents, Multiplication/Division (strictly left to right), and Subtraction/Addition (strictly left to right).",
+              "GEMS order: Grouping (parentheses, absolute value bars, and fraction bars), Exponents, Multiply/Divide (left to right), then Subtract/Add (left to right).",
             errorDebugSkill: "U1.S5"
           }
         }
@@ -535,7 +535,7 @@
           },
           "U8.S2": {
             summary:
-              "Slope m = (y₂ - y₁)/(x₂ - x₁) measures rise over run. Wrap negative coordinates in parentheses, keep subtraction order consistent, and remember: horizontal = 0, vertical = Undefined.",
+              "Slope m = (y₂ − y₁)/(x₂ − x₁) is rise over run. Wrap negative coordinates in parentheses, subtract in the same order, and remember: flat lines have slope 0, vertical lines are Undefined.",
             errorDebugSkill: "U8.S2"
           },
           "U8.S3": {
