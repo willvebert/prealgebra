@@ -4,7 +4,7 @@
  */
 "use strict";
 
-const CACHE_NAME = "pa-suite-v2.0.0";
+const CACHE_NAME = "pa-suite-v2.0.1";
 
 const PRECACHE_URLS = [
   "./",

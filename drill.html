@@ -914,10 +914,100 @@
         const grid = document.createElement("div");
         grid.className = "profile-picker-grid";
 
+        function enterDrillProfile(pid, forcePull) {
+          Sync.setActiveProfile(pid);
+          try { sessionStorage.setItem("pa_drill_picked_v1", "1"); } catch (_) {}
+          closeDrillModal();
+          updateProfileUi();
+          state.twinQueue = [];
+          state.skillId = pickNextLeitnerSkill();
+          populateSkillSelect();
+          loadProblem();
+          const pickedProf = Sync.getProfile(pid);
+          const totalReps = Object.values(pickedProf.skills || {}).reduce((sum, st) => sum + (Number(st && st.reps) || 0), 0);
+          Sync.pullRemoteState({ profileId: pid, force: Boolean(forcePull) || totalReps === 0 }).catch(() => {});
+        }
+
+        function showDrillNameCaptureStep(pid, idx) {
+          card.innerHTML = "";
+          const wrap = document.createElement("form");
+          wrap.className = `profile-name-capture profile-${pid}`;
+          wrap.noValidate = true;
+
+          const avatar = document.createElement("span");
+          avatar.className = "profile-picker-avatar";
+          avatar.setAttribute("aria-hidden", "true");
+          avatar.textContent = String(idx + 1);
+
+          const h2 = document.createElement("h2");
+          h2.textContent = "What's your first name?";
+          h2.style.margin = "0.25rem 0 0.15rem";
+
+          const note = document.createElement("p");
+          note.className = "muted";
+          note.style.margin = "0 0 0.85rem";
+          note.textContent = "This keeps your drill progress separate.";
+
+          const input = document.createElement("input");
+          input.type = "text";
+          input.className = "input input-text profile-name-input";
+          input.maxLength = 24;
+          input.placeholder = "First name";
+          input.autocomplete = "given-name";
+          input.setAttribute("aria-label", "First name");
+
+          const errEl = document.createElement("div");
+          errEl.className = "feedback feedback-incorrect hidden";
+          errEl.style.width = "100%";
+          errEl.style.marginTop = "0.5rem";
+
+          const actions = document.createElement("div");
+          actions.className = "profile-name-actions";
+
+          const backBtn = document.createElement("button");
+          backBtn.type = "button";
+          backBtn.className = "btn";
+          backBtn.textContent = "Back";
+          backBtn.addEventListener("click", () => showDrillProfilePicker(options));
+
+          const saveBtn = document.createElement("button");
+          saveBtn.type = "submit";
+          saveBtn.className = "btn btn-primary";
+          saveBtn.textContent = "Save & Start";
+
+          actions.append(backBtn, saveBtn);
+          wrap.append(avatar, h2, note, input, errEl, actions);
+          card.append(wrap);
+
+          input.addEventListener("input", () => {
+            const val = input.value.trim();
+            avatar.textContent = val ? val.charAt(0).toUpperCase() : String(idx + 1);
+            if (!errEl.classList.contains("hidden")) errEl.classList.add("hidden");
+          });
+
+          wrap.addEventListener("submit", (e) => {
+            e.preventDefault();
+            const trimmed = input.value.trim().slice(0, 24);
+            if (!trimmed || Sync.isDefaultProfileName(trimmed)) {
+              errEl.textContent = "Please enter your first name.";
+              errEl.classList.remove("hidden");
+              input.focus();
+              return;
+            }
+            Sync.updateProfileNames(pid === "sisterA" ? trimmed : null, pid === "sisterB" ? trimmed : null);
+            avatar.textContent = trimmed.charAt(0).toUpperCase();
+            Sync.setActiveProfile(pid);
+            updateProfileUi();
+            enterDrillProfile(pid, true);
+          });
+
+          setTimeout(() => input.focus(), 0);
+        }
+
         ["sisterA", "sisterB"].forEach((pid, idx) => {
           const rawName = (meta.profiles && meta.profiles[pid] && meta.profiles[pid].name) || "";
+          const isDefaultName = Sync.isDefaultProfileName(rawName);
           const name = rawName.trim() || `Learner ${idx + 1}`;
-          const isDefaultName = name === "Learner 1" || name === "Learner 2";
           const initial = name.charAt(0).toUpperCase() || String(idx + 1);
 
           const cardBtn = document.createElement("button");
@@ -940,17 +1030,11 @@
 
           cardBtn.append(avatar, nameEl, cueEl);
           cardBtn.addEventListener("click", () => {
-            Sync.setActiveProfile(pid);
-            try { sessionStorage.setItem("pa_drill_picked_v1", "1"); } catch (_) {}
-            closeDrillModal();
-            updateProfileUi();
-            state.twinQueue = [];
-            state.skillId = pickNextLeitnerSkill();
-            populateSkillSelect();
-            loadProblem();
-            const pickedProf = Sync.getProfile(pid);
-            const totalReps = Object.values(pickedProf.skills || {}).reduce((sum, st) => sum + (Number(st && st.reps) || 0), 0);
-            Sync.pullRemoteState({ profileId: pid, force: totalReps === 0 }).catch(() => {});
+            if (isDefaultName) {
+              showDrillNameCaptureStep(pid, idx);
+              return;
+            }
+            enterDrillProfile(pid, false);
           });
           grid.append(cardBtn);
         });

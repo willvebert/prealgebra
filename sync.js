@@ -250,6 +250,11 @@
     return setActiveProfile(next);
   }
 
+  function isDefaultProfileName(name) {
+    const trimmed = String(name || "").trim();
+    return !trimmed || trimmed === "Learner 1" || trimmed === "Learner 2" || trimmed === "Sister A" || trimmed === "Sister B";
+  }
+
   function updateProfileNames(nameA, nameB) {
     const meta = getMeta();
     if (nameA && String(nameA).trim()) meta.profiles.sisterA.name = String(nameA).trim().slice(0, 24);
@@ -1448,6 +1453,7 @@
     saveProfile,
     setActiveProfile,
     switchProfile,
+    isDefaultProfileName,
     updateProfileNames,
     completeOnboarding,
     needsOnboarding,

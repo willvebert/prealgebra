@@ -416,10 +416,111 @@
         const grid = document.createElement("div");
         grid.className = "profile-picker-grid";
 
+        function enterPickedProfile(pid, forcePull) {
+          Sync.setActiveProfile(pid);
+          try { sessionStorage.setItem("pa_session_picked_v1", "1"); } catch (_) {}
+          state.practice.problem = null;
+          state.practice.scratchpadLines = [];
+          state.practice.scratchpadFeedback = null;
+          state.practice.twinQueue = [];
+          state.warmup.queue = [];
+          state.assessWatchoutDismissedKey = null;
+          resetSessionTimer();
+          closeModal();
+          updateHeaderAndSidebar();
+          renderApp();
+          const pickedProf = Sync.getProfile(pid);
+          const totalReps = Object.values(pickedProf.skills || {}).reduce((sum, st) => sum + (Number(st && st.reps) || 0), 0);
+          if (Sync.needsOnboarding()) {
+            showOnboardingModal();
+          }
+          scheduleBackgroundPull({ profileId: pid, force: Boolean(forcePull) || totalReps === 0 });
+        }
+
+        function showNameCaptureStep(pid, idx) {
+          modalCard.innerHTML = "";
+          const wrap = document.createElement("form");
+          wrap.className = `profile-name-capture profile-${pid}`;
+          wrap.noValidate = true;
+
+          const avatar = document.createElement("span");
+          avatar.className = "profile-picker-avatar";
+          avatar.setAttribute("aria-hidden", "true");
+          avatar.textContent = String(idx + 1);
+
+          const h2 = document.createElement("h2");
+          h2.textContent = "What's your first name?";
+          h2.style.margin = "0.25rem 0 0.15rem";
+
+          const note = document.createElement("p");
+          note.className = "muted";
+          note.style.margin = "0 0 0.85rem";
+          note.textContent = "This keeps your progress and check-in pins separate.";
+
+          const input = document.createElement("input");
+          input.type = "text";
+          input.className = "input input-text profile-name-input";
+          input.maxLength = 24;
+          input.placeholder = "First name";
+          input.autocomplete = "given-name";
+          input.setAttribute("aria-label", "First name");
+
+          const errEl = document.createElement("div");
+          errEl.className = "feedback feedback-incorrect hidden";
+          errEl.style.width = "100%";
+          errEl.style.marginTop = "0.5rem";
+
+          const actions = document.createElement("div");
+          actions.className = "profile-name-actions";
+
+          const backBtn = document.createElement("button");
+          backBtn.type = "button";
+          backBtn.className = "btn";
+          backBtn.textContent = "Back";
+          backBtn.addEventListener("click", () => showProfilePicker(options));
+
+          const saveBtn = document.createElement("button");
+          saveBtn.type = "submit";
+          saveBtn.className = "btn btn-primary";
+          saveBtn.textContent = "Save & Start";
+
+          actions.append(backBtn, saveBtn);
+          wrap.append(avatar, h2, note, input, errEl, actions);
+          modalCard.append(wrap);
+
+          input.addEventListener("input", () => {
+            const val = input.value.trim();
+            avatar.textContent = val ? val.charAt(0).toUpperCase() : String(idx + 1);
+            if (!errEl.classList.contains("hidden")) errEl.classList.add("hidden");
+          });
+
+          wrap.addEventListener("submit", (e) => {
+            e.preventDefault();
+            const trimmed = input.value.trim().slice(0, 24);
+            if (!trimmed || Sync.isDefaultProfileName(trimmed)) {
+              errEl.textContent = "Please enter your first name.";
+              errEl.classList.remove("hidden");
+              input.focus();
+              return;
+            }
+            Sync.updateProfileNames(pid === "sisterA" ? trimmed : null, pid === "sisterB" ? trimmed : null);
+            avatar.textContent = trimmed.charAt(0).toUpperCase();
+            Sync.setActiveProfile(pid);
+            updateHeaderAndSidebar();
+            const freshMeta = Sync.getMeta();
+            if (freshMeta.webhookUrl && freshMeta.familyToken) {
+              Sync.pullRemoteState({ profileId: pid, force: true }).catch(() => {});
+            }
+            enterPickedProfile(pid, true);
+          });
+
+          setTimeout(() => input.focus(), 0);
+        }
+
         ["sisterA", "sisterB"].forEach((pid, idx) => {
           const rawName = (meta.profiles && meta.profiles[pid] && meta.profiles[pid].name) || "";
+          const isDefaultName = Sync.isDefaultProfileName(rawName);
           const name = rawName.trim() || `Learner ${idx + 1}`;
-          const isDefaultName = name === "Learner 1" || name === "Learner 2";
           const initial = name.charAt(0).toUpperCase() || String(idx + 1);
 
           const cardBtn = document.createElement("button");
@@ -442,23 +543,11 @@
 
           cardBtn.append(avatar, nameEl, cueEl);
           cardBtn.addEventListener("click", () => {
-            Sync.setActiveProfile(pid);
-            try { sessionStorage.setItem("pa_session_picked_v1", "1"); } catch (_) {}
-            state.practice.problem = null;
-            state.practice.scratchpadLines = [];
-            state.practice.scratchpadFeedback = null;
-            state.practice.twinQueue = [];
-            state.warmup.queue = [];
-            state.assessWatchoutDismissedKey = null;
-            resetSessionTimer();
-            closeModal();
-            renderApp();
-            const pickedProf = Sync.getProfile(pid);
-            const totalReps = Object.values(pickedProf.skills || {}).reduce((sum, st) => sum + (Number(st && st.reps) || 0), 0);
-            if (Sync.needsOnboarding()) {
-              showOnboardingModal();
+            if (isDefaultName) {
+              showNameCaptureStep(pid, idx);
+              return;
             }
-            scheduleBackgroundPull({ profileId: pid, force: totalReps === 0 });
+            enterPickedProfile(pid, false);
           });
           grid.append(cardBtn);
         });
@@ -4865,6 +4954,20 @@
                 <input id="m-json-import" type="file" accept=".json,application/json" style="display:none;">
               </label>
             </div>
+            <div style="margin-bottom:0.95rem;">
+              <div style="font-weight:600; font-size:0.9rem; margin-bottom:0.4rem;">Profile Names</div>
+              <div class="mentor-profile-names-row">
+                <div class="mentor-profile-name-field">
+                  <label class="muted" for="m-name-a" style="font-size:0.8rem;">Learner 1 (Teal)</label>
+                  <input id="m-name-a" class="input input-text" type="text" maxlength="24" placeholder="First name">
+                </div>
+                <div class="mentor-profile-name-field">
+                  <label class="muted" for="m-name-b" style="font-size:0.8rem;">Learner 2 (Indigo)</label>
+                  <input id="m-name-b" class="input input-text" type="text" maxlength="24" placeholder="First name">
+                </div>
+                <button id="m-save-names" class="btn btn-sm btn-primary" type="button">Save Names</button>
+              </div>
+            </div>
             <div class="answer-row" style="max-width:420px; margin-bottom:0.85rem;">
               <label for="m-nudge-select" style="font-weight:600; font-size:0.9rem; white-space:nowrap;">Session Stopping Nudge:</label>
               <select id="m-nudge-select" class="input" aria-label="Session Stopping Nudge">
@@ -4882,6 +4985,34 @@
             <div class="muted" style="font-size:0.78rem; margin-top:0.75rem;">Offline Cache Version: <span id="m-sw-ver">pa-suite-v1.6.0</span></div>
           </div>
         `;
+
+        const nameAIn = document.getElementById("m-name-a");
+        const nameBIn = document.getElementById("m-name-b");
+        if (nameAIn) nameAIn.value = (meta.profiles && meta.profiles.sisterA && meta.profiles.sisterA.name) || "";
+        if (nameBIn) nameBIn.value = (meta.profiles && meta.profiles.sisterB && meta.profiles.sisterB.name) || "";
+        const saveNamesBtn = document.getElementById("m-save-names");
+        if (saveNamesBtn) {
+          saveNamesBtn.addEventListener("click", () => {
+            const msg = document.getElementById("m-settings-msg");
+            const valA = (nameAIn ? nameAIn.value : "").trim().slice(0, 24);
+            const valB = (nameBIn ? nameBIn.value : "").trim().slice(0, 24);
+            if (!valA || !valB) {
+              msg.className = "feedback feedback-incorrect";
+              msg.textContent = "Both profile names must be non-empty.";
+              return;
+            }
+            const updatedMeta = Sync.updateProfileNames(valA, valB);
+            updateHeaderAndSidebar();
+            const portSel = document.getElementById("m-port-learner");
+            if (portSel && portSel.options.length >= 2) {
+              portSel.options[0].textContent = updatedMeta.profiles.sisterA.name;
+              portSel.options[1].textContent = updatedMeta.profiles.sisterB.name;
+            }
+            msg.className = "feedback feedback-correct";
+            msg.textContent = "Profile names updated.";
+            showToast("Profile names saved");
+          });
+        }
 
         const nudgeSelect = document.getElementById("m-nudge-select");
         if (nudgeSelect) {
