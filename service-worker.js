@@ -4,7 +4,7 @@
  */
 "use strict";
 
-const CACHE_NAME = "pa-suite-v1.2.2";
+const CACHE_NAME = "pa-suite-v2.0.0";
 
 const PRECACHE_URLS = [
   "./",
@@ -18,6 +18,7 @@ const PRECACHE_URLS = [
   "./lessons-u6-u9.js",
   "./widgets.js",
   "./sync.js",
+  "./optional-content.js",
   "./vendor/qr-svg.min.js",
   "./manifest-desktop.json",
   "./manifest-drill.json",
@@ -47,7 +48,9 @@ const PRECACHE_URLS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS))
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.addAll(PRECACHE_URLS.map((u) => new Request(u, { cache: "reload" })))
+    )
   );
 });
 

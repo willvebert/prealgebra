@@ -428,9 +428,600 @@ for (const spec of expectedForms) {
 assert(totalAssessments === 38, `Expected 38 assessment forms, audited ${totalAssessments}`);
 
 // ---------------------------------------------------------------------------
+// 5. Module B3: Numeric Counterexamples Unit Tests (16+ classic misconceptions)
+// ---------------------------------------------------------------------------
+{
+  const b3Cases = [
+    // 1. 3x + 5 vs 8x (forced closure)
+    {
+      label: "3x + 5 vs 8x",
+      problem: {
+        skill: "U3.S2", unit: 3, mode: "practice", inputType: "text",
+        promptLatex: "2x + 5 + x",
+        answer: { type: "expression", canonical: "3x + 5", latex: "3x + 5", variables: ["x"], meta: {} },
+        steps: [{ latex: "3x + 5", annotation: "" }], misconceptions: []
+      },
+      wrong: "8x"
+    },
+    // 2. 5 - 2(3x - 4) vs 9x - 12 (pre-distributive add)
+    {
+      label: "5 - 2(3x - 4) vs 9x - 12",
+      problem: {
+        skill: "U3.S3", unit: 3, mode: "practice", inputType: "text",
+        promptLatex: "5 - 2(3x - 4)",
+        answer: { type: "expression", canonical: "-6x + 13", latex: "-6x + 13", variables: ["x"], meta: {} },
+        steps: [{ latex: "5 - 6x + 8", annotation: "" }, { latex: "-6x + 13", annotation: "" }], misconceptions: []
+      },
+      wrong: "9x - 12"
+    },
+    // 3. -3(2x - 5) vs -6x - 15 (partial distribution sign)
+    {
+      label: "-3(2x - 5) vs -6x - 15",
+      problem: {
+        skill: "U3.S3", unit: 3, mode: "practice", inputType: "text",
+        promptLatex: "-3(2x - 5)",
+        answer: { type: "expression", canonical: "-6x + 15", latex: "-6x + 15", variables: ["x"], meta: {} },
+        steps: [{ latex: "-6x + 15", annotation: "" }], misconceptions: []
+      },
+      wrong: "-6x - 15"
+    },
+    // 4. (x^2)^3 vs x^5 (power-of-power added exponents)
+    {
+      label: "(x^2)^3 vs x^5",
+      problem: {
+        skill: "U7.S1", unit: 7, mode: "practice", inputType: "text",
+        promptLatex: "(x^{2})^{3}",
+        answer: { type: "expression", canonical: "x^6", latex: "x^{6}", variables: ["x"], meta: { monomial: true } },
+        steps: [{ latex: "x^{6}", annotation: "" }], misconceptions: []
+      },
+      wrong: "x^5"
+    },
+    // 5. Wrong root on 2x - 7 = 9
+    {
+      label: "2x - 7 = 9 vs x = 1",
+      problem: {
+        skill: "U4.S1", unit: 4, mode: "practice", inputType: "text",
+        promptLatex: "2x - 7 = 9",
+        answer: { type: "equation", canonical: "x = 8", latex: "x = 8", variables: ["x"], meta: {} },
+        steps: [{ latex: "2x = 16", annotation: "" }, { latex: "x = 8", annotation: "" }], misconceptions: []
+      },
+      wrong: "x = 1"
+    },
+    // 6. Partial distribution dropped second term: 3(x + 4) vs 3x + 4
+    {
+      label: "3(x + 4) vs 3x + 4",
+      problem: {
+        skill: "U3.S3", unit: 3, mode: "practice", inputType: "text",
+        promptLatex: "3(x + 4)",
+        answer: { type: "expression", canonical: "3x + 12", latex: "3x + 12", variables: ["x"], meta: {} },
+        steps: [{ latex: "3x + 12", annotation: "" }], misconceptions: []
+      },
+      wrong: "3x + 4"
+    },
+    // 7. Multivariate like terms: 4x + 2y - x + 3y vs 3x + 6y
+    {
+      label: "multivariate 3x + 5y vs 3x + 6y",
+      problem: {
+        skill: "U3.S2", unit: 3, mode: "practice", inputType: "text",
+        promptLatex: "4x + 2y - x + 3y",
+        answer: { type: "expression", canonical: "3x + 5y", latex: "3x + 5y", variables: ["x", "y"], meta: {} },
+        steps: [{ latex: "3x + 5y", annotation: "" }], misconceptions: []
+      },
+      wrong: "3x + 6y"
+    },
+    // 8. Dropped coefficient power: (3x^2)^2 vs 3x^4
+    {
+      label: "(3x^2)^2 vs 3x^4",
+      problem: {
+        skill: "U7.S1", unit: 7, mode: "practice", inputType: "text",
+        promptLatex: "(3x^{2})^{2}",
+        answer: { type: "expression", canonical: "9x^4", latex: "9x^{4}", variables: ["x"], meta: { monomial: true } },
+        steps: [{ latex: "9x^{4}", annotation: "" }], misconceptions: []
+      },
+      wrong: "3x^4"
+    },
+    // 9. Product rule multiplied exponents: x^3 * x^4 vs x^12
+    {
+      label: "x^3 * x^4 vs x^12",
+      problem: {
+        skill: "U7.S1", unit: 7, mode: "practice", inputType: "text",
+        promptLatex: "x^{3} \\cdot x^{4}",
+        answer: { type: "expression", canonical: "x^7", latex: "x^{7}", variables: ["x"], meta: { monomial: true } },
+        steps: [{ latex: "x^{7}", annotation: "" }], misconceptions: []
+      },
+      wrong: "x^12"
+    },
+    // 10. Negative exponent flipped wrong: 1/x^6 vs -x^6
+    {
+      label: "1/x^6 vs -x^6",
+      problem: {
+        skill: "U7.S2", unit: 7, mode: "practice", inputType: "text",
+        promptLatex: "x^{-6}",
+        answer: { type: "expression", canonical: "1/x^6", latex: "\\frac{1}{x^{6}}", variables: ["x"], meta: { monomial: true, requirePositiveExponents: true } },
+        steps: [{ latex: "\\frac{1}{x^{6}}", annotation: "" }], misconceptions: []
+      },
+      wrong: "-x^6"
+    },
+    // 11. Negating a parenthesis: -(5x - 3) vs -5x - 3
+    {
+      label: "-(5x - 3) vs -5x - 3",
+      problem: {
+        skill: "U3.S3", unit: 3, mode: "practice", inputType: "text",
+        promptLatex: "-(5x - 3)",
+        answer: { type: "expression", canonical: "-5x + 3", latex: "-5x + 3", variables: ["x"], meta: {} },
+        steps: [{ latex: "-5x + 3", annotation: "" }], misconceptions: []
+      },
+      wrong: "-5x - 3"
+    },
+    // 12. Equation sign mistake: -4x + 6 = 18 vs x = 3
+    {
+      label: "-4x + 6 = 18 vs x = 3",
+      problem: {
+        skill: "U4.S1", unit: 4, mode: "practice", inputType: "text",
+        promptLatex: "-4x + 6 = 18",
+        answer: { type: "equation", canonical: "x = -3", latex: "x = -3", variables: ["x"], meta: {} },
+        steps: [{ latex: "-4x = 12", annotation: "" }, { latex: "x = -3", annotation: "" }], misconceptions: []
+      },
+      wrong: "3"
+    },
+    // 13. Equation fractional solution wrong guess: (1/2)x - 3 = 1 vs x = 2
+    {
+      label: "(1/2)x - 3 = 1 vs x = 2",
+      problem: {
+        skill: "U4.S1", unit: 4, mode: "practice", inputType: "text",
+        promptLatex: "\\frac{1}{2}x - 3 = 1",
+        answer: { type: "equation", canonical: "x = 8", latex: "x = 8", variables: ["x"], meta: {} },
+        steps: [{ latex: "\\frac{1}{2}x = 4", annotation: "" }, { latex: "x = 8", annotation: "" }], misconceptions: []
+      },
+      wrong: "x = 2"
+    },
+    // 14. U4.S5 Literal partial divide: Ax + By = C vs y = C/B - Ax
+    {
+      label: "Ax + By = C vs y = C/B - Ax",
+      problem: Engine.generate("U4.S5", { seed: 101, mode: "practice", variant: "std_linear" }),
+      wrong: "y = C/B - Ax"
+    },
+    // 15. U4.S5 Perimeter literal wrong coefficient: P = 2l + 2w vs w = P/2 - 2l
+    {
+      label: "P = 2l + 2w vs w = P/2 - 2l",
+      problem: Engine.generate("U4.S5", { seed: 1, mode: "practice" }),
+      wrong: "w = P/2 - 2l"
+    },
+    // 16. U8.S4 Linear equation sign flip: 2x + 3y = 12 vs y = (2/3)x + 4
+    {
+      label: "U8.S4 linearEquation sign error",
+      problem: {
+        skill: "U8.S4", unit: 8, mode: "practice", inputType: "text",
+        promptLatex: "2x + 3y = 12",
+        answer: { type: "equation", canonical: "y = -(2/3)x + 4", latex: "y = -\\frac{2}{3}x + 4", variables: ["x", "y"], meta: { linearEquation: true, targetVar: "y" } },
+        steps: [{ latex: "y = -\\frac{2}{3}x + 4", annotation: "" }], misconceptions: []
+      },
+      wrong: "y = (2/3)x + 4"
+    },
+    // 17. Factoring GCF wrong inner sign: -6x + 15 = -3(2x - 5) vs -3(2x + 5)
+    {
+      label: "-3(2x - 5) vs -3(2x + 5)",
+      problem: {
+        skill: "U3.S4", unit: 3, mode: "practice", inputType: "text",
+        promptLatex: "-6x + 15",
+        answer: { type: "expression", canonical: "-3(2x - 5)", latex: "-3(2x - 5)", variables: ["x"], meta: { requireFactored: true, gcf: 3, requireNegativeGcf: true } },
+        steps: [{ latex: "-3(2x - 5)", annotation: "" }], misconceptions: []
+      },
+      wrong: "-3(2x + 5)"
+    }
+  ];
+
+  for (const tc of b3Cases) {
+    const ce = Engine.buildCounterexample(tc.problem, tc.wrong);
+    assert(ce !== null, `B3 ${tc.label}: expected non-null counterexample`);
+    if (ce) {
+      assert(ce.expectedLatex !== ce.userLatex, `B3 ${tc.label}: expectedLatex (${ce.expectedLatex}) !== userLatex (${ce.userLatex})`);
+      const allFields = `${ce.substitutionLatex} | ${ce.expectedLatex} | ${ce.userLatex} | ${ce.plainText}`;
+      assert(!/\b(NaN|Infinity|undefined)\b/.test(allFields), `B3 ${tc.label}: corruption in "${allFields}"`);
+      if (ce.kind !== "equation") {
+        assert(!/\b[a-zA-Z]\s*=\s*[01]\b/.test(ce.substitutionLatex), `B3 ${tc.label}: must skip 0 and 1 (${ce.substitutionLatex})`);
+      }
+    }
+  }
+
+  // Null-return & division-by-zero safety guards
+  const exprProb = b3Cases[1].problem; // -6x + 13
+  assert(Engine.buildCounterexample(exprProb, "-6x + 13") === null, "B3 returns null on correct answer");
+  assert(Engine.buildCounterexample(exprProb, "5 - 6x + 8") === null, "B3 returns null on needs_simplify");
+  assert(Engine.buildCounterexample(exprProb, "5 - 2(") === null, "B3 returns null on invalid syntax");
+
+  // Division-by-zero candidate skipping: h = 2A/(b - 2) hits div-by-zero on b = 2 and skips to b = 3 without crashing
+  const litDivZeroProb = {
+    skill: "U4.S5", unit: 4, mode: "practice", inputType: "text",
+    promptLatex: "A = \\frac{1}{2}bh",
+    answer: { type: "literal", canonical: "h = (2A)/b", latex: "h = \\frac{2A}{b}", variables: ["A", "b", "h"], meta: { targetVar: "h" } },
+    steps: [], misconceptions: []
+  };
+  const ceDivZero = Engine.buildCounterexample(litDivZeroProb, "h = (2A)/(b - 2)");
+  assert(
+    ceDivZero !== null && !/\bb\s*=\s*2\b/.test(ceDivZero.substitutionLatex) && ceDivZero.expectedLatex !== ceDivZero.userLatex,
+    `B3 skips b=2 division by zero cleanly (${ceDivZero && ceDivZero.substitutionLatex})`
+  );
+
+  // NO_SOLUTION & INFINITE must return null
+  const noSolProb = Engine.generate("U4.S3", { seed: 101, mode: "practice", variant: "contradiction" });
+  const infProb = Engine.generate("U4.S3", { seed: 101, mode: "practice", variant: "identity" });
+  assert(Engine.buildCounterexample(noSolProb, "x = 3") === null, "B3 returns null on NO_SOLUTION equation");
+  assert(Engine.buildCounterexample(infProb, "x = 3") === null, "B3 returns null on INFINITE equation");
+}
+
+// ---------------------------------------------------------------------------
+// 6. Module B7: Live Step-by-Step Line Checker (200-Problem Fuzz + Negative Tests)
+// ---------------------------------------------------------------------------
+{
+  const b7Skills = [
+    "U3.S2", "U3.S3", "U3.S4",
+    "U4.S1", "U4.S2", "U4.S3", "U4.S4", "U4.S5",
+    "U5.S1", "U5.S2", "U5.S3", "U5.S4",
+    "U7.S1", "U7.S2"
+  ];
+  const allowedB7Types = new Set(["expression", "equation", "inequality", "compound_inequality", "literal"]);
+  let b7ProblemsTested = 0;
+  let round = 0;
+
+  while (b7ProblemsTested < 200) {
+    round++;
+    for (const sk of b7Skills) {
+      if (b7ProblemsTested >= 200) break;
+      const seed = round * 7919 + sk.charCodeAt(1) * 31 + sk.charCodeAt(4);
+      const p = Engine.generate(sk, { seed, mode: "practice" });
+      if (!allowedB7Types.has(p.answer.type) || !Array.isArray(p.steps) || p.steps.length === 0) continue;
+      b7ProblemsTested++;
+
+      let prev = "";
+      for (let i = 0; i < p.steps.length; i++) {
+        const res = Engine.checkIntermediateStep(p, p.steps[i].latex, prev);
+        assert(
+          res.status === "valid" || res.status === "final",
+          `B7 fuzz ${sk}:${seed} (${p.variant}) step[${i}] "${p.steps[i].latex}" returned "${res.status}" (${res.message})`
+        );
+        prev = p.steps[i].latex;
+      }
+    }
+  }
+  assert(b7ProblemsTested === 200, `B7 fuzz tested ${b7ProblemsTested} problems (expected 200)`);
+
+  // Negative cases: deliberate sign drops, constant drops, forgotten inequality flips
+  const b7Negatives = [
+    {
+      label: "U3.S3 sign drop 5 - 2(3x - 4) -> 5 - 6x - 8",
+      problem: {
+        skill: "U3.S3", unit: 3, mode: "practice",
+        promptLatex: "5 - 2(3x - 4)",
+        answer: { type: "expression", canonical: "-6x + 13", latex: "-6x + 13", variables: ["x"], meta: {} },
+        steps: [], misconceptions: []
+      },
+      badStep: "5 - 6x - 8",
+      expectCE: true
+    },
+    {
+      label: "U3.S3 partial drop -3(2x - 5) -> -6x - 5",
+      problem: {
+        skill: "U3.S3", unit: 3, mode: "practice",
+        promptLatex: "-3(2x - 5)",
+        answer: { type: "expression", canonical: "-6x + 15", latex: "-6x + 15", variables: ["x"], meta: {} },
+        steps: [], misconceptions: []
+      },
+      badStep: "-6x - 5",
+      expectCE: true
+    },
+    {
+      label: "U4.S2 constant drop 6 - 4(3x - 3) = 102 -> 6 - 12x - 12 = 102",
+      problem: {
+        skill: "U4.S2", unit: 4, mode: "practice",
+        promptLatex: "6 - 4(3x - 3) = 102",
+        answer: { type: "equation", canonical: "x = -7", latex: "x = -7", variables: ["x"], meta: {} },
+        steps: [], misconceptions: []
+      },
+      badStep: "6 - 12x - 12 = 102",
+      expectCE: true
+    },
+    {
+      label: "U4.S3 same-side sign flip 4x + 7 = -6x + 27 -> -2x + 7 = 27",
+      problem: {
+        skill: "U4.S3", unit: 4, mode: "practice",
+        promptLatex: "4x + 7 = -6x + 27",
+        answer: { type: "equation", canonical: "x = 2", latex: "x = 2", variables: ["x"], meta: {} },
+        steps: [], misconceptions: []
+      },
+      badStep: "-2x + 7 = 27",
+      expectCE: true
+    },
+    {
+      label: "U4.S4 forgot scale constant (1/2)x - 1 = (1/4)x - 2 -> 2x - 1 = x - 2",
+      problem: {
+        skill: "U4.S4", unit: 4, mode: "practice",
+        promptLatex: "\\frac{1}{2}x - 1 = \\frac{1}{4}x - 2",
+        answer: { type: "equation", canonical: "x = -4", latex: "x = -4", variables: ["x"], meta: {} },
+        steps: [], misconceptions: []
+      },
+      badStep: "2x - 1 = x - 2",
+      expectCE: true
+    },
+    {
+      label: "U4.S5 literal partial divide Ax + By = C -> y = C/B - Ax",
+      problem: Engine.generate("U4.S5", { seed: 101, mode: "practice", variant: "std_linear" }),
+      badStep: "y = C/B - Ax",
+      expectCE: true
+    },
+    {
+      label: "U5.S2 forgot inequality flip dividing by -3: -3x < 12 -> x < -4",
+      problem: {
+        skill: "U5.S2", unit: 5, mode: "practice",
+        promptLatex: "-3x < 12",
+        answer: { type: "inequality", canonical: "x > -4", latex: "x > -4", variables: ["x"], meta: {} },
+        steps: [], misconceptions: []
+      },
+      badStep: "x < -4",
+      expectCE: false
+    },
+    {
+      label: "U5.S3 forgot inequality flip: -3x >= -12 -> x >= 4",
+      problem: {
+        skill: "U5.S3", unit: 5, mode: "practice",
+        promptLatex: "3 - 3(x - 1) \\ge -6",
+        answer: { type: "inequality", canonical: "x <= 4", latex: "x \\le 4", variables: ["x"], meta: {} },
+        steps: [], misconceptions: []
+      },
+      badStep: "x >= 4",
+      expectCE: false
+    },
+    {
+      label: "U5.S4 compound inequality half-flip: -8 <= -4x < 8 -> -2 <= x < 2",
+      problem: {
+        skill: "U5.S4", unit: 5, mode: "practice",
+        promptLatex: "-13 \\le -4x - 5 < 3",
+        answer: { type: "compound_inequality", canonical: "-2 < x <= 2", latex: "-2 < x \\le 2", variables: ["x"], meta: {} },
+        steps: [], misconceptions: []
+      },
+      badStep: "-2 <= x < 2",
+      expectCE: false
+    },
+    {
+      label: "U7.S1 monomial exponent mistake (2x^3)^3 -> 2x^6",
+      problem: {
+        skill: "U7.S1", unit: 7, mode: "practice",
+        promptLatex: "(2x^{3})^{3}",
+        answer: { type: "expression", canonical: "8x^9", latex: "8x^{9}", variables: ["x"], meta: { monomial: true } },
+        steps: [], misconceptions: []
+      },
+      badStep: "2x^6",
+      expectCE: true
+    },
+    {
+      label: "U4.S3 identity turned contradiction: 4x + 15 = 4x + 15 -> 15 = 10",
+      problem: Engine.generate("U4.S3", { seed: 101, mode: "practice", variant: "identity" }),
+      badStep: "15 = 10",
+      expectCE: false
+    }
+  ];
+
+  for (const nc of b7Negatives) {
+    const res = Engine.checkIntermediateStep(nc.problem, nc.badStep, nc.problem.promptLatex);
+    assert(res.status === "changed", `B7 negative "${nc.label}" expected "changed", got "${res.status}"`);
+    if (nc.expectCE) {
+      assert(res.counterexample !== null, `B7 negative "${nc.label}" expected counterexample attachment`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 13. Module 4 Sanity Check Generator Fuzz & Math Verification (50 seeds x 9 units = 450)
+// ---------------------------------------------------------------------------
+let totalSanityFuzz = 0;
+const seenSanityTemplates = new Set();
+
+function verifySanityItemMath(item) {
+  const latex = item.promptLatex;
+  switch (item.templateId) {
+    case "U1_SIGN_SUM_DIFF": {
+      const m = /^(-?\d+)\s*([+-])\s*(\d+)$/.exec(latex);
+      assert(Boolean(m), `U1_SIGN_SUM_DIFF latex mismatch: ${latex}`);
+      if (m) {
+        const left = Number(m[1]);
+        const op = m[2];
+        const right = Number(m[3]);
+        assert(Math.abs(left) !== right, `U1_SIGN_SUM_DIFF a===b in ${latex}`);
+        const val = op === "+" ? left + right : left - right;
+        assert(val !== 0, `U1_SIGN_SUM_DIFF val===0 in ${latex}`);
+        const expected = val < 0 ? "left" : "right";
+        assert(item.correctSide === expected, `U1_SIGN_SUM_DIFF side mismatch on ${latex}`);
+      }
+      break;
+    }
+    case "U1_SIGN_EXP": {
+      let isNeg = null;
+      let m = /^-(\d+)\^\{(\d+)\}$/.exec(latex);
+      if (m) {
+        isNeg = true;
+      } else if ((m = /^\(-(\d+)\)\^\{(\d+)\}$/.exec(latex))) {
+        isNeg = Number(m[2]) % 2 === 1;
+      } else if ((m = /^-\(-(\d+)\)\^\{(\d+)\}$/.exec(latex))) {
+        isNeg = Number(m[2]) % 2 === 0;
+      }
+      assert(isNeg !== null, `U1_SIGN_EXP latex mismatch: ${latex}`);
+      if (isNeg !== null) {
+        assert(item.correctSide === (isNeg ? "left" : "right"), `U1_SIGN_EXP side mismatch on ${latex}`);
+      }
+      break;
+    }
+    case "U2_FRAC_SUM_SIGN": {
+      const m = /^(-?)\\frac\{(\d+)\}\{(\d+)\}\s*([+-])\s*\\frac\{(\d+)\}\{(\d+)\}$/.exec(latex);
+      assert(Boolean(m), `U2_FRAC_SUM_SIGN latex mismatch: ${latex}`);
+      if (m) {
+        const s1 = m[1] === "-" ? -1 : 1;
+        const f1 = (s1 * Number(m[2])) / Number(m[3]);
+        const s2 = m[4] === "-" ? -1 : 1;
+        const f2 = (s2 * Number(m[5])) / Number(m[6]);
+        const sum = f1 + f2;
+        assert(Math.abs(sum) > 0.25, `U2_FRAC_SUM_SIGN gap too tight: ${latex}`);
+        assert(item.correctSide === (sum < 0 ? "left" : "right"), `U2_FRAC_SUM_SIGN side mismatch on ${latex}`);
+      }
+      break;
+    }
+    case "U2_FRAC_HALF_BENCHMARK": {
+      const m = /^\\frac\{(\d+)\}\{(\d+)\}$/.exec(latex);
+      assert(Boolean(m), `U2_FRAC_HALF_BENCHMARK latex mismatch: ${latex}`);
+      if (m) {
+        const n = Number(m[1]);
+        const d = Number(m[2]);
+        assert(2 * n !== d, `U2_FRAC_HALF_BENCHMARK n===d/2 in ${latex}`);
+        assert(item.correctSide === (2 * n < d ? "left" : "right"), `U2_FRAC_HALF_BENCHMARK side mismatch on ${latex}`);
+      }
+      break;
+    }
+    case "U3_DIST_CONST_SIGN": {
+      const m = /^(-?\d+)\((\d*)x\s*([+-])\s*(\d+)\)$/.exec(latex);
+      assert(Boolean(m), `U3_DIST_CONST_SIGN latex mismatch: ${latex}`);
+      if (m) {
+        const c = Number(m[1]);
+        const b = (m[3] === "-" ? -1 : 1) * Number(m[4]);
+        assert(c < 0 && b !== 0, `U3_DIST_CONST_SIGN invalid params: ${latex}`);
+        const prod = c * b;
+        assert(item.correctSide === (prod < 0 ? "left" : "right"), `U3_DIST_CONST_SIGN side mismatch on ${latex}`);
+      }
+      break;
+    }
+    case "U4_EQ_X_SIGN": {
+      let a = 0;
+      let rhs = 0;
+      let m = /^(-?\d+)x\s*=\s*(-?\d+)$/.exec(latex);
+      if (m) {
+        a = Number(m[1]);
+        rhs = Number(m[2]);
+      } else if ((m = /^(-?\d+)x\s*([+-])\s*(\d+)\s*=\s*(-?\d+)$/.exec(latex))) {
+        a = Number(m[1]);
+        const b = (m[2] === "-" ? -1 : 1) * Number(m[3]);
+        rhs = Number(m[4]) - b;
+      }
+      assert(a !== 0 && rhs !== 0, `U4_EQ_X_SIGN degenerate equation: ${latex}`);
+      if (a !== 0 && rhs !== 0) {
+        const xVal = rhs / a;
+        assert(item.correctSide === (xVal < 0 ? "left" : "right"), `U4_EQ_X_SIGN side mismatch on ${latex}`);
+      }
+      break;
+    }
+    case "U5_INEQ_FLIP_KEEP": {
+      const m = /^(-?\d+)x\s*(?:<|>|\\le|\\ge)\s*(-?\d+)$/.exec(latex);
+      assert(Boolean(m), `U5_INEQ_FLIP_KEEP latex mismatch: ${latex}`);
+      if (m) {
+        const a = Number(m[1]);
+        assert(a !== 0, `U5_INEQ_FLIP_KEEP a===0: ${latex}`);
+        assert(item.correctSide === (a < 0 ? "right" : "left"), `U5_INEQ_FLIP_KEEP side mismatch on ${latex}`);
+      }
+      break;
+    }
+    case "U6_PCT_BALLPARK": {
+      const m = /^(\d+)\\%\s*\\text\{\s*of\s*\}\s*(\d+)$/.exec(latex);
+      assert(Boolean(m), `U6_PCT_BALLPARK latex mismatch: ${latex}`);
+      if (m) {
+        const exact = (Number(m[1]) * Number(m[2])) / 100;
+        const lv = Number(item.leftLabel.replace(/[^0-9.-]/g, ""));
+        const rv = Number(item.rightLabel.replace(/[^0-9.-]/g, ""));
+        assert(lv !== rv, `U6_PCT_BALLPARK equal choices: ${latex}`);
+        const expected = Math.abs(lv - exact) < Math.abs(rv - exact) ? "left" : "right";
+        assert(item.correctSide === expected, `U6_PCT_BALLPARK side mismatch on ${latex}`);
+      }
+      break;
+    }
+    case "U6_REV_PCT_SIZE": {
+      const isOff = /\\text\{\s*off\s*\}/.test(latex);
+      const isMarkupOrTax = /\\text\{\s*(?:markup|tax)\s*\}/.test(latex);
+      assert(isOff || isMarkupOrTax, `U6_REV_PCT_SIZE unexpected latex: ${latex}`);
+      assert(item.correctSide === (isOff ? "right" : "left"), `U6_REV_PCT_SIZE side mismatch on ${latex}`);
+      break;
+    }
+    case "U7_RADICAL_BRACKET": {
+      const m = /^\\sqrt\{(\d+)\}$/.exec(latex);
+      assert(Boolean(m), `U7_RADICAL_BRACKET latex mismatch: ${latex}`);
+      if (m) {
+        const n = Number(m[1]);
+        const root = Math.sqrt(n);
+        assert(!Number.isInteger(root), `U7_RADICAL_BRACKET n is perfect square: ${n}`);
+        const parseBounds = (lbl) => {
+          const bm = /Between (\d+) and (\d+)/.exec(lbl);
+          return bm ? [Number(bm[1]), Number(bm[2])] : null;
+        };
+        const lb = parseBounds(item.leftLabel);
+        const rb = parseBounds(item.rightLabel);
+        assert(lb && rb, `U7_RADICAL_BRACKET label mismatch: ${item.leftLabel} | ${item.rightLabel}`);
+        if (lb && rb) {
+          const k = Math.floor(root);
+          assert(n >= k * k + 2 && n <= (k + 1) * (k + 1) - 2, `U7_RADICAL_BRACKET boundary constraint failed: n=${n}, k=${k}`);
+          const chosen = item.correctSide === "left" ? lb : rb;
+          assert(chosen[0] < root && root < chosen[1], `U7_RADICAL_BRACKET wrong bracket for sqrt(${n})`);
+        }
+      }
+      break;
+    }
+    case "U8_SLOPE_SIGN": {
+      const m = /^\((-?\d+),\s*(-?\d+)\)\s*\\text\{\s*to\s*\}\s*\((-?\d+),\s*(-?\d+)\)$/.exec(latex);
+      assert(Boolean(m), `U8_SLOPE_SIGN latex mismatch: ${latex}`);
+      if (m) {
+        const x1 = Number(m[1]);
+        const y1 = Number(m[2]);
+        const x2 = Number(m[3]);
+        const y2 = Number(m[4]);
+        assert(x2 > x1 && y2 !== y1, `U8_SLOPE_SIGN constraint failed: ${latex}`);
+        const slope = (y2 - y1) / (x2 - x1);
+        assert(item.correctSide === (slope < 0 ? "left" : "right"), `U8_SLOPE_SIGN side mismatch on ${latex}`);
+      }
+      break;
+    }
+    case "U9_PYTH_SETUP": {
+      if (/c = \d+/.test(latex)) {
+        assert(item.correctSide === "left", `U9_PYTH_SETUP missing-leg should be left: ${latex}`);
+      } else {
+        assert(/a = \d+/.test(latex) && /b = \d+/.test(latex), `U9_PYTH_SETUP latex mismatch: ${latex}`);
+        assert(item.correctSide === "right", `U9_PYTH_SETUP missing-hypotenuse should be right: ${latex}`);
+      }
+      break;
+    }
+    default:
+      assert(false, `Unknown sanity check templateId: ${item.templateId}`);
+  }
+}
+
+for (let unit = 1; unit <= 9; unit++) {
+  for (let seed = 1; seed <= 50; seed++) {
+    const item = Engine.generateSanityCheck(unit, seed);
+    const repeat = Engine.generateSanityCheck(unit, seed);
+    totalSanityFuzz++;
+    assert(JSON.stringify(item) === JSON.stringify(repeat), `SanityCheck determinism failed U${unit}:${seed}`);
+    assert(item.unit === unit, `SanityCheck unit mismatch U${unit}:${seed}`);
+    for (const key of ["id", "templateId", "promptText", "promptLatex", "leftLabel", "rightLabel", "correctSide", "oneLineWhy"]) {
+      const val = item[key];
+      assert(typeof val === "string" && val.trim().length > 0, `SanityCheck empty ${key} on U${unit}:${seed}`);
+      assert(!/NaN|undefined|null/.test(val), `SanityCheck bad token in ${key} on U${unit}:${seed}: ${val}`);
+    }
+    assert(item.leftLabel !== item.rightLabel, `SanityCheck identical labels on U${unit}:${seed}`);
+    assert(item.correctSide === "left" || item.correctSide === "right", `SanityCheck bad correctSide on U${unit}:${seed}`);
+    seenSanityTemplates.add(item.templateId);
+    verifySanityItemMath(item);
+  }
+}
+
+assert(seenSanityTemplates.size === 12, `Expected all 12 SanityCheck templates hit, got ${seenSanityTemplates.size}`);
+
+// Also verify "mixed" mode with unlockedUnits filtering
+for (let seed = 1; seed <= 20; seed++) {
+  const m1 = Engine.generateSanityCheck("mixed", seed, { unlockedUnits: [2, 5, 8] });
+  const m2 = Engine.generateSanityCheck("mixed", seed, { unlockedUnits: [2, 5, 8] });
+  assert(JSON.stringify(m1) === JSON.stringify(m2), `SanityCheck mixed determinism failed seed=${seed}`);
+  assert([2, 5, 8].includes(m1.unit), `SanityCheck mixed unit outside unlocked set: ${m1.unit}`);
+  verifySanityItemMath(m1);
+}
+
+// ---------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------
 console.log(`Fuzz Problems Tested: ${totalFuzz.toLocaleString()} (200 seeds × 51 skills)`);
+console.log(`Sanity Checks Tested: ${totalSanityFuzz.toLocaleString()} (50 seeds × 9 units, ${seenSanityTemplates.size}/12 templates)`);
 console.log(`Assessments Audited:  ${totalAssessments} forms`);
 console.log(`Total Assertions:     ${(passed + failed).toLocaleString()} (${passed.toLocaleString()} passed, ${failed} failed)`);
 

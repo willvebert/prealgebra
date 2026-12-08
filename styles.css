@@ -1474,6 +1474,610 @@ p { margin: 0 0 0.85rem; }
 
 .hidden { display: none !important; }
 
+/* ==========================================================================
+   Module B1: Zero-Stats Launch Screen (Profile Picker)
+   ========================================================================== */
+.profile-picker-modal {
+  width: min(560px, 96vw);
+}
+
+.modal-backdrop.profile-picker-backdrop {
+  background: var(--bg-canvas);
+}
+
+.profile-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 1.15rem;
+}
+
+.profile-picker-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  min-height: 140px;
+  padding: 1.35rem 1rem;
+  background: var(--bg-card);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  cursor: pointer;
+  text-align: center;
+  font-family: inherit;
+  color: var(--text-primary);
+  transition: border-color 160ms ease, background-color 160ms ease, transform 150ms ease;
+}
+
+.profile-picker-card.profile-sisterA:hover {
+  border-color: var(--accent-teal);
+  background: var(--bg-subtle);
+}
+
+.profile-picker-card.profile-sisterB:hover {
+  border-color: var(--accent-indigo);
+  background: var(--bg-subtle);
+}
+
+.profile-picker-card:focus-visible {
+  outline: 2px solid var(--accent-indigo);
+  outline-offset: 2px;
+}
+
+.profile-picker-avatar {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.profile-picker-card.profile-sisterA .profile-picker-avatar {
+  background: var(--tint-teal);
+  color: var(--accent-teal);
+}
+
+.profile-picker-card.profile-sisterB .profile-picker-avatar {
+  background: var(--tint-indigo);
+  color: var(--accent-indigo);
+}
+
+.profile-picker-name {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.profile-picker-cue {
+  font-size: 0.88rem;
+  font-weight: 550;
+  color: var(--text-muted);
+}
+
+@media (max-width: 540px) {
+  .profile-picker-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   Module B5: Gentle 35-Min Stopping Nudge Banner
+   ========================================================================== */
+.workspace-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.session-nudge-slot {
+  max-width: 1060px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 1rem 2rem 0;
+}
+
+.session-nudge-slot:empty {
+  display: none;
+}
+
+.session-nudge-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1.1rem;
+  border-radius: var(--radius-card);
+  background: var(--tint-teal);
+  border: 1px solid var(--border-subtle);
+  border-left: 4px solid var(--accent-teal);
+  color: var(--text-primary);
+}
+
+.session-nudge-msg {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.94rem;
+  font-weight: 550;
+}
+
+.session-nudge-msg .icon {
+  color: var(--accent-teal);
+}
+
+.session-nudge-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* ==========================================================================
+   Module B2: Optional 1-Line Pin Note Popover & Callouts
+   ========================================================================== */
+.pin-note-popover {
+  margin: 0.55rem 0 0.85rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-btn);
+  border: 1.5px solid var(--border-subtle);
+  border-left: 4px solid var(--accent-indigo);
+  background: var(--bg-subtle);
+  box-shadow: var(--shadow-sm);
+}
+
+.pin-note-label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 0.45rem;
+}
+
+.pin-note-row {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.pin-note-input {
+  flex: 1 1 210px;
+  min-width: 0;
+}
+
+.pin-note-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+.pin-note-chip {
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.pin-note-chip:hover {
+  border-color: var(--accent-indigo);
+  background: var(--tint-indigo);
+  color: var(--accent-indigo);
+}
+
+.pin-note-chip:focus-visible {
+  outline: 2px solid var(--accent-indigo);
+  outline-offset: 2px;
+}
+
+.pin-note-callout {
+  margin-top: 0.35rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: var(--radius-btn);
+  border-left: 3px solid var(--accent-indigo);
+  background: var(--bg-card);
+  font-style: italic;
+  font-size: 0.88rem;
+  color: var(--text-primary);
+}
+
+.review-note-callout {
+  margin-bottom: 0.8rem;
+  padding: 0.6rem 0.85rem;
+  border-radius: var(--radius-btn);
+  border: 1px solid var(--border-subtle);
+  border-left: 4px solid var(--accent-amber);
+  background: var(--tint-amber);
+  font-size: 0.92rem;
+  color: var(--text-primary);
+}
+
+/* ==========================================================================
+   Module B4: Form A "Mark & Skip" Navigator
+   ========================================================================== */
+.check-nav-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.75rem 0.9rem;
+  margin-bottom: 1rem;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-sm);
+}
+
+.check-nav-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 0.4rem;
+  border-radius: var(--radius-btn);
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.check-nav-pill:hover {
+  border-color: var(--accent-indigo);
+}
+
+.check-nav-pill:focus-visible,
+.flag-toggle-btn:focus-visible {
+  outline: 2px solid var(--accent-indigo);
+  outline-offset: 2px;
+}
+
+.check-nav-dot {
+  display: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-teal);
+  flex-shrink: 0;
+}
+
+.check-nav-flag-icon {
+  display: none;
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--accent-amber);
+  color: var(--accent-amber);
+}
+
+.check-nav-pill.is-answered {
+  background: var(--tint-teal);
+  border-color: color-mix(in srgb, var(--accent-teal) 50%, var(--border-subtle));
+  color: var(--accent-teal);
+  font-weight: 600;
+}
+
+.check-nav-pill.is-answered .check-nav-dot {
+  display: inline-block;
+}
+
+.check-nav-pill.is-flagged {
+  background: var(--tint-amber);
+  border-color: var(--accent-amber);
+  color: var(--text-primary);
+}
+
+.check-nav-pill.is-flagged .check-nav-flag-icon {
+  display: block;
+}
+
+.check-nav-pill.is-answered.is-flagged .check-nav-dot {
+  display: inline-block;
+}
+
+.check-nav-pill.is-current {
+  border: 2px solid var(--accent-indigo);
+  font-weight: 700;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-indigo) 20%, transparent);
+}
+
+@media (max-width: 640px) {
+  .check-nav-strip {
+    display: grid;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 0.3rem;
+    padding: 0.6rem;
+  }
+  .check-nav-pill {
+    min-width: 0;
+    width: 100%;
+    height: 34px;
+    padding: 0 0.15rem;
+    font-size: 0.8rem;
+  }
+}
+
+.flag-toggle-btn[aria-pressed="true"] {
+  background: var(--tint-amber);
+  border-color: var(--accent-amber);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.flag-toggle-btn[aria-pressed="true"] .icon {
+  color: var(--accent-amber);
+}
+
+.check-item-actions {
+  margin-top: 0.85rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.submit-review-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+}
+
+/* ==========================================================================
+   Module B9: Student-Facing "My Top 2 Watch-Outs" Pre-Test Card
+   ========================================================================== */
+.watchout-card {
+  max-width: 740px;
+  margin: 0.5rem auto 1.5rem;
+}
+
+.watchout-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.watchout-item {
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-btn);
+  border: 1px solid var(--border-subtle);
+  border-left: 4px solid var(--accent-amber);
+  background: var(--tint-amber);
+  color: var(--text-primary);
+  font-size: 0.96rem;
+  line-height: 1.5;
+}
+
+/* ==========================================================================
+   Module B3: Numeric Counterexamples in Practice Mode
+   ========================================================================== */
+.counterexample-strip {
+  margin-top: 0.55rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-btn);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-amber);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+/* ==========================================================================
+   Module B7: Live Step-by-Step Line Checker Scratchpad
+   ========================================================================== */
+.scratchpad-toggle-row {
+  margin-top: 0.65rem;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.scratchpad-card {
+  margin-top: 0.6rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-card);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.scratchpad-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.scratchpad-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.scratchpad-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-btn);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.scratchpad-line-origin {
+  background: transparent;
+  border-style: dashed;
+  color: var(--text-muted);
+}
+
+.scratchpad-line-main {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.scratchpad-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.scratchpad-dot-teal { background: var(--accent-teal); }
+.scratchpad-dot-amber { background: var(--accent-amber); }
+
+.scratchpad-status-teal {
+  color: var(--accent-teal);
+  font-size: 0.82rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.scratchpad-final-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: var(--tint-teal);
+  color: var(--accent-teal);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.scratchpad-input-wrap {
+  margin-top: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.scratchpad-input-row {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.scratchpad-input-row .input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.scratchpad-preview {
+  font-size: 0.9rem;
+  padding: 0.3rem 0.6rem;
+  border-radius: var(--radius-btn);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.scratchpad-warning {
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-btn);
+  background: var(--tint-amber);
+  border: 1px solid color-mix(in srgb, var(--accent-amber) 45%, transparent);
+  color: var(--text-primary);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.scratchpad-warning-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   Module B8: "Check (Guessing)" Button & Explanation Line
+   ========================================================================== */
+.btn-guess {
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  background: transparent;
+}
+
+.btn-guess:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--accent-indigo);
+  background: var(--bg-subtle);
+}
+
+.guess-why-line {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--radius-btn);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-teal);
+  color: var(--text-primary);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.drill-guess-row {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.kp-btn-guess {
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
+  font-weight: 600;
+  min-height: 40px;
+  width: 100%;
+}
+
+.kp-btn-guess:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--accent-indigo);
+  background: var(--bg-subtle);
+}
+
 /* Responsive Degradation (768px–1023px) */
 .mobile-menu-btn { display: none; }
 
@@ -1493,13 +2097,697 @@ p { margin: 0 0 0.85rem; }
   }
   .sidebar.open { transform: translateX(0); }
   .main-stage { padding: 1.25rem 1rem 3rem; }
-  .grid-2, .grid-3, .contrast-grid, .choice-grid, .print-grid {
+  .session-nudge-slot { padding: 0.85rem 1rem 0; }
+  .grid-2, .grid-3, .contrast-grid, .choice-grid, .print-grid, .portfolio-meta-grid {
     grid-template-columns: 1fr;
   }
 }
 
+/* ==========================================================================
+   Modules B12 & B13: Wall Roadmap & Final Algebra I Portfolio Sheet
+   ========================================================================== */
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.sidebar-roadmap-btn {
+  width: 100%;
+  justify-content: center;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+}
+
+.sidebar-roadmap-btn:hover {
+  background: var(--tint-teal);
+  border-color: var(--accent-teal);
+  color: var(--accent-teal);
+}
+
+.roadmap-choice-group {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.6rem;
+}
+
+.roadmap-choice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-btn);
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.roadmap-choice-card:hover {
+  border-color: var(--accent-teal);
+}
+
+.roadmap-choice-card.is-selected {
+  border-color: var(--accent-teal);
+  background: var(--tint-teal);
+}
+
+.roadmap-choice-card input[type="radio"] {
+  margin-top: 0.2rem;
+  accent-color: var(--accent-teal);
+}
+
+.portfolio-meta-grid {
+  display: grid;
+  grid-template-columns: 1.6fr 0.8fr 1fr;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.portfolio-field-label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--text-muted);
+  margin-bottom: 0.28rem;
+}
+
+.portfolio-domains-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.portfolio-domain-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-btn);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 0.9rem;
+}
+
+.portfolio-domain-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.portfolio-score-input {
+  width: 68px;
+  text-align: center;
+  padding: 0.32rem 0.45rem;
+}
+
+.portfolio-preview-box {
+  padding: 0.8rem 0.95rem;
+  border-radius: var(--radius-btn);
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.portfolio-preview-box.tier-ready {
+  border-color: var(--accent-teal);
+  background: var(--tint-teal);
+}
+
+.portfolio-preview-box.tier-conditional {
+  border-color: var(--accent-amber);
+  background: var(--tint-amber);
+}
+
+.portfolio-preview-box.tier-review {
+  border-color: var(--accent-crimson);
+  background: var(--tint-crimson);
+}
+
+.portfolio-preview-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.portfolio-domain-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}
+
+.print-roadmap-sheet,
+.print-portfolio-sheet {
+  display: none;
+}
+
+/* ==========================================================================
+   Optional Content Pack (Modules 1–4)
+   ========================================================================== */
+
+/* Module 1: Reference Drawer Tabs & Tricky Phrases Flip Cards */
+.ref-tabs {
+  display: flex;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 0.55rem;
+}
+
+.ref-tab-btn {
+  flex: 1 1 0;
+  min-height: 36px;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-btn);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ref-tab-btn.active {
+  background: var(--accent-teal);
+  border-color: var(--accent-teal);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .ref-tab-btn.active {
+  color: #0f172a;
+}
+
+.phrase-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.75rem;
+}
+
+.phrase-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.phrase-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--bg-subtle);
+  padding: 0.8rem 0.95rem;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.phrase-card:hover {
+  border-color: var(--accent-indigo);
+}
+
+.phrase-card:focus-visible {
+  outline: 2px solid var(--accent-indigo);
+  outline-offset: 2px;
+}
+
+.phrase-card.flipped {
+  background: var(--bg-card);
+  border-color: var(--accent-teal);
+}
+
+.phrase-card-front {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.phrase-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.phrase-flip-hint {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.phrase-text {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.phrase-card-back {
+  display: none;
+  margin-top: 0.65rem;
+  padding-top: 0.65rem;
+  border-top: 1px dashed var(--border-subtle);
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.phrase-card.flipped .phrase-card-back {
+  display: flex;
+}
+
+.phrase-answer-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.phrase-answer-badge {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--accent-teal);
+}
+
+.phrase-trap-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.35rem 0.55rem;
+  border-radius: var(--radius-btn);
+  background: var(--tint-crimson);
+}
+
+.phrase-trap-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--accent-crimson);
+}
+
+.phrase-rule {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.phrase-empty-state {
+  padding: 1rem;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--bg-subtle);
+  text-align: center;
+}
+
+/* Module 2: Algebra I Peek Cards */
+.alg1-peek-card {
+  margin-top: 0.85rem;
+  padding: 0.95rem 1.1rem;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-subtle);
+  border-left: 4px solid var(--accent-indigo);
+  background: var(--bg-subtle);
+}
+
+.alg1-peek-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.4rem;
+}
+
+.alg1-peek-move {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  margin-bottom: 0.5rem;
+}
+
+.alg1-peek-math {
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-btn);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  margin-bottom: 0.45rem;
+}
+
+[data-theme="dark"] .alg1-peek-math [style*="4f46e5"],
+[data-theme="dark"] .alg1-peek-math [style*="4F46E5"],
+[data-theme="dark"] .alg1-peek-math [style*="rgb(79, 70, 229)"] {
+  color: #818cf8 !important;
+}
+
+.alg1-peek-caption {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 0.25rem;
+}
+
+.alg1-peek-why {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+/* Module 3: Grade the Fake Quiz */
+.fake-quiz-banner {
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-btn);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.modal-card.fq-modal {
+  width: min(720px, 96vw);
+}
+
+.fq-item {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--bg-subtle);
+  padding: 0.85rem 1rem;
+  margin-bottom: 0.85rem;
+}
+
+.fq-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.fq-prompt-math {
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius-btn);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 0.55rem;
+  overflow-x: auto;
+}
+
+.fq-work-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.65rem;
+}
+
+.fq-work-line {
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--radius-btn);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.92rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  overflow-x: auto;
+}
+
+.fq-work-line.selectable {
+  cursor: pointer;
+}
+
+.fq-work-line.selectable:hover {
+  border-color: var(--accent-crimson);
+}
+
+.fq-work-line.selected {
+  border-color: var(--accent-crimson);
+  background: var(--tint-crimson);
+}
+
+.fq-work-line.is-error-reveal {
+  border-color: var(--accent-crimson);
+  background: var(--tint-crimson);
+}
+
+.fq-verdict-row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.fq-btn-right.active {
+  background: var(--accent-teal);
+  border-color: var(--accent-teal);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .fq-btn-right.active {
+  color: #0f172a;
+}
+
+.fq-btn-wrong.active {
+  background: var(--accent-crimson);
+  border-color: var(--accent-crimson);
+  color: #ffffff;
+}
+
+.fq-fix-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+
+.fq-fix-btn {
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-btn);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.fq-fix-btn.active {
+  border-color: var(--accent-indigo);
+  background: var(--tint-indigo);
+  font-weight: 600;
+}
+
+.fq-summary-bar {
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  margin-bottom: 0.9rem;
+}
+
+/* Module 4: Mobile Sanity Check 2-Button Sprint */
+.sanity-dock {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg-card);
+  border-top: 1px solid var(--border-subtle);
+  padding: 0.7rem 0.85rem calc(14px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.sanity-thumb-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.sanity-thumb-btn {
+  min-height: 68px;
+  padding: 0.75rem 0.6rem;
+  border-radius: var(--radius-card);
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 1.02rem;
+  font-weight: 650;
+  line-height: 1.25;
+  cursor: pointer;
+  touch-action: manipulation;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 100ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.sanity-thumb-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.sanity-thumb-btn.is-correct {
+  background: var(--accent-teal);
+  border-color: var(--accent-teal);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .sanity-thumb-btn.is-correct {
+  color: #0f172a;
+}
+
+.sanity-thumb-btn.is-wrong {
+  background: var(--accent-crimson);
+  border-color: var(--accent-crimson);
+  color: #ffffff;
+}
+
+.sanity-thumb-btn.is-hint-right {
+  border-color: var(--accent-teal);
+  background: var(--tint-teal);
+}
+
+.sanity-why-box {
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-btn);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.sanity-why-box.is-hit {
+  border-color: var(--accent-teal);
+  background: var(--tint-teal);
+}
+
+.sanity-why-box.is-miss {
+  border-color: var(--accent-crimson);
+  background: var(--tint-crimson);
+}
+
+.sanity-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* ==========================================================================
+   Module C2: Monday Morning "Note from You" Banner
+   ========================================================================== */
+.mentor-note-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+  margin-bottom: 1rem;
+  background: var(--tint-indigo);
+  border: 1px solid var(--border-subtle);
+  border-left: 4px solid var(--accent-indigo);
+  border-radius: 10px;
+  color: var(--text-primary);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.mentor-note-banner[hidden] {
+  display: none !important;
+}
+
+.mentor-note-banner__icon {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  color: var(--accent-indigo);
+}
+
+.mentor-note-banner__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mentor-note-banner__label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent-indigo);
+  margin: 0 0 0.2rem;
+}
+
+.mentor-note-banner__text {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.mentor-note-banner__dismiss {
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 0.35rem 0.7rem;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.mentor-note-banner__dismiss:hover {
+  border-color: var(--accent-indigo);
+}
+
+.mentor-note-banner__dismiss:focus-visible {
+  outline: 2px solid var(--accent-indigo);
+  outline-offset: 2px;
+}
+
+.mentor-note-banner--compact {
+  padding: 0.55rem 0.75rem;
+  margin: 0.35rem 0.85rem 0;
+  gap: 0.55rem;
+  border-radius: 8px;
+}
+
+.mentor-note-banner--compact .mentor-note-banner__label {
+  font-size: 0.68rem;
+  margin-bottom: 0.12rem;
+}
+
+.mentor-note-banner--compact .mentor-note-banner__text {
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.mentor-note-banner--compact .mentor-note-banner__dismiss {
+  padding: 0.28rem 0.6rem;
+  font-size: 0.78rem;
+}
+
 /* Reduced Motion Accessibility */
 @media (prefers-reduced-motion: reduce) {
+  .mentor-note-banner,
+  .mentor-note-banner__dismiss {
+    transition: none !important;
+  }
   *,
   *::before,
   *::after {
@@ -1548,8 +2836,33 @@ p { margin: 0 0 0.85rem; }
   .topbar,
   .sidebar,
   .toast,
-  .drawer-backdrop {
+  .drawer-backdrop,
+  .modal-backdrop,
+  .session-nudge-slot,
+  .session-nudge-banner,
+  .check-nav-strip,
+  .pin-note-popover,
+  .watchout-card,
+  .scratchpad-toggle-row,
+  .scratchpad-card,
+  .btn-guess,
+  .drill-guess-row,
+  .fake-quiz-banner,
+  .alg1-peek-toggle,
+  .mentor-note-banner {
     display: none !important;
+  }
+
+  .alg1-peek-card {
+    border: 1px solid #444444 !important;
+    background: #ffffff !important;
+    break-inside: avoid !important;
+  }
+
+  .alg1-peek-math,
+  .alg1-peek-math [style*="color"] {
+    color: #000000 !important;
+    background: #ffffff !important;
   }
 
   .app-layout {
@@ -1585,4 +2898,344 @@ p { margin: 0 0 0.85rem; }
 
   .print-workspace { min-height: 1.4in !important; }
   .print-workspace.word-space { min-height: 2.0in !important; }
+
+  /* ========================================================================
+     Isolated Print Views: B12 (Landscape Roadmap) & B13 (Portrait Portfolio)
+     ======================================================================== */
+  body.printing-roadmap .app-layout,
+  body.printing-portfolio .app-layout {
+    display: none !important;
+  }
+
+  body.printing-roadmap .print-roadmap-sheet {
+    display: block !important;
+    page: roadmapPage;
+    background: #ffffff !important;
+    color: #000000 !important;
+    width: 100%;
+  }
+
+  body.printing-portfolio .print-portfolio-sheet {
+    display: block !important;
+    page: portfolioPage;
+    background: #ffffff !important;
+    color: #000000 !important;
+    width: 100%;
+  }
+
+  /* B12 Wall Roadmap (1-Page Letter Landscape) */
+  .roadmap-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    border-bottom: 2px solid #000000;
+    padding-bottom: 5px;
+    margin-bottom: 8px;
+  }
+
+  .roadmap-title {
+    font-size: 14pt;
+    font-weight: 800;
+    color: #000000;
+  }
+
+  .roadmap-header-meta {
+    font-size: 9pt;
+    font-weight: 600;
+    color: #000000;
+    white-space: nowrap;
+  }
+
+  .roadmap-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .roadmap-row-wrap {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .roadmap-row-tag {
+    font-size: 7.5pt;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #000000;
+    margin-bottom: 3px;
+  }
+
+  .roadmap-row-track {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .roadmap-unit-card {
+    flex: 1 1 0;
+    min-width: 0;
+    border: 1.5px solid #000000;
+    border-radius: 5px;
+    background: #ffffff;
+    padding: 5px 6px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    break-inside: avoid;
+  }
+
+  .roadmap-unit-head {
+    font-size: 8.2pt;
+    font-weight: 800;
+    line-height: 1.18;
+    border-bottom: 1px solid #000000;
+    padding-bottom: 3px;
+    margin-bottom: 3px;
+    color: #000000;
+  }
+
+  .roadmap-skills-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5px;
+    margin-bottom: 4px;
+  }
+
+  .roadmap-unit-foot {
+    border-top: 1px dashed #000000;
+    padding-top: 3px;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5px;
+    font-weight: 700;
+  }
+
+  .roadmap-check-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 3px;
+    font-size: 7.1pt;
+    line-height: 1.22;
+    color: #000000;
+  }
+
+  .roadmap-box {
+    flex: 0 0 auto;
+    font-size: 8pt;
+    line-height: 1.1;
+  }
+
+  .roadmap-label {
+    overflow-wrap: anywhere;
+  }
+
+  .roadmap-arrow {
+    flex: 0 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .roadmap-arrow svg {
+    width: 14px;
+    height: 12px;
+  }
+
+  .roadmap-milestone-card {
+    flex: 0.72 1 0;
+    min-width: 0;
+    border: 1.5px solid #000000;
+    border-radius: 6px;
+    background: #ffffff;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 3px;
+    break-inside: avoid;
+  }
+
+  .roadmap-milestone-card.is-final {
+    border-width: 2px;
+  }
+
+  .roadmap-milestone-title {
+    font-size: 8.5pt;
+    font-weight: 800;
+    line-height: 1.15;
+    color: #000000;
+  }
+
+  .roadmap-milestone-sub {
+    font-size: 7.5pt;
+    color: #000000;
+    margin-bottom: 2px;
+  }
+
+  .roadmap-finish-cluster {
+    flex: 1.38 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .roadmap-finish-cluster .roadmap-milestone-card {
+    flex: 1 1 0;
+  }
+
+  /* B13 Final Algebra I Portfolio Sheet (1-Page Letter Portrait) */
+  .portfolio-print-header {
+    border-bottom: 2px solid #000000;
+    padding-bottom: 8px;
+    margin-bottom: 10px;
+  }
+
+  .portfolio-print-header h1 {
+    font-size: 14.5pt;
+    font-weight: 800;
+    margin: 0 0 6px 0;
+    color: #000000;
+  }
+
+  .portfolio-print-meta {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px 12px;
+    font-size: 9pt;
+    color: #000000;
+  }
+
+  .portfolio-print-result-box {
+    border: 1.5px solid #000000;
+    border-radius: 4px;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+    background: #ffffff;
+    break-inside: avoid;
+  }
+
+  .portfolio-print-result-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 4px;
+  }
+
+  .portfolio-print-score {
+    font-size: 11.5pt;
+    font-weight: 800;
+    color: #000000;
+  }
+
+  .portfolio-print-placement {
+    font-size: 10.5pt;
+    font-weight: 800;
+    color: #000000;
+  }
+
+  .portfolio-print-prescription {
+    font-size: 8.8pt;
+    line-height: 1.32;
+    color: #000000;
+  }
+
+  .portfolio-print-section {
+    margin-bottom: 10px;
+    break-inside: avoid;
+  }
+
+  .portfolio-print-section h2 {
+    font-size: 10pt;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    margin: 0 0 4px 0;
+    color: #000000;
+  }
+
+  .portfolio-print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8.5pt;
+    color: #000000;
+  }
+
+  .portfolio-print-table th,
+  .portfolio-print-table td {
+    border: 1px solid #000000;
+    padding: 3.5px 6px;
+    text-align: left;
+    background: #ffffff;
+    color: #000000;
+  }
+
+  .portfolio-print-table th {
+    font-weight: 800;
+  }
+
+  .portfolio-unit-table {
+    font-size: 8pt;
+  }
+
+  .portfolio-unit-table th,
+  .portfolio-unit-table td {
+    padding: 3px 5px;
+  }
+
+  .portfolio-print-notes {
+    border: 1px solid #000000;
+    border-radius: 4px;
+    padding: 6px 8px;
+    min-height: 44px;
+    font-size: 8.8pt;
+    line-height: 1.35;
+    color: #000000;
+    background: #ffffff;
+    margin-bottom: 18px;
+    white-space: pre-wrap;
+  }
+
+  .portfolio-print-notes.is-blank {
+    font-style: italic;
+  }
+
+  .portfolio-print-signatures {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+    margin-top: 8px;
+  }
+
+  .portfolio-sig-cell {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .portfolio-sig-line {
+    border-bottom: 1.2px solid #000000;
+    height: 20px;
+    margin-bottom: 3px;
+  }
+
+  .portfolio-sig-label {
+    font-size: 8pt;
+    font-weight: 600;
+    color: #000000;
+  }
+}
+
+@page roadmapPage {
+  size: letter landscape;
+  margin: 0.45in;
+}
+
+@page portfolioPage {
+  size: letter portrait;
+  margin: 0.6in;
 }

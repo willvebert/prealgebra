@@ -2517,6 +2517,890 @@
   }
 
   // =========================================================================
+  // 4B. MODULE B3 & B7 HELPERS (Numeric Counterexamples & Live Step Checker)
+  // =========================================================================
+
+  const COUNTEREXAMPLE_CANDIDATES = [2, 3, -2, 4, 5, -3];
+
+  function replaceLatexCommandBraces(str, cmd, replacer) {
+    let out = str;
+    const token = "\\" + cmd;
+    let guard = 0;
+    while (out.includes(token) && guard < 30) {
+      guard++;
+      const idx = out.indexOf(token);
+      if (idx === -1) break;
+      let p = idx + token.length;
+      while (p < out.length && out[p] === " ") p++;
+      if (out[p] !== "{") break;
+      const readGroup = (start) => {
+        let depth = 0;
+        let i = start;
+        while (i < out.length) {
+          if (out[i] === "{") depth++;
+          else if (out[i] === "}") {
+            depth--;
+            if (depth === 0) return { content: out.slice(start + 1, i), next: i + 1 };
+          }
+          i++;
+        }
+        return null;
+      };
+      const g1 = readGroup(p);
+      if (!g1) break;
+      if (cmd === "frac") {
+        let p2 = g1.next;
+        while (p2 < out.length && out[p2] === " ") p2++;
+        if (out[p2] !== "{") break;
+        const g2 = readGroup(p2);
+        if (!g2) break;
+        out = out.slice(0, idx) + replacer(g1.content, g2.content) + out.slice(g2.next);
+      } else {
+        out = out.slice(0, idx) + replacer(g1.content) + out.slice(g1.next);
+      }
+    }
+    return out;
+  }
+
+  function latexToPlainMath(raw) {
+    if (raw === null || raw === undefined) return "";
+    let s = String(raw).trim();
+    if (!s || (!s.includes("\\") && !s.includes("{"))) return s;
+    s = s
+      .replace(/\\left\s*\(/g, "(")
+      .replace(/\\right\s*\)/g, ")")
+      .replace(/\\left\s*\|/g, "|")
+      .replace(/\\right\s*\|/g, "|")
+      .replace(/\\leq?/g, "<=")
+      .replace(/\\geq?/g, ">=")
+      .replace(/\\cdot|\\times/g, "*")
+      .replace(/\\div/g, "/")
+      .replace(/\\pi\b/g, "pi")
+      .replace(/\\text\s*\{\s*(or|and)\s*\}/gi, " $1 ");
+    s = replaceLatexCommandBraces(s, "frac", (num, den) => `((${num})/(${den}))`);
+    s = replaceLatexCommandBraces(s, "sqrt", (arg) => `sqrt(${arg})`);
+    // Convert ^{...} with balanced braces to ^(...)
+    let guard = 0;
+    while (/\^\{/.test(s) && guard < 30) {
+      guard++;
+      const idx = s.search(/\^\{/);
+      if (idx === -1) break;
+      let depth = 0;
+      let i = idx + 1;
+      let end = -1;
+      while (i < s.length) {
+        if (s[i] === "{") depth++;
+        else if (s[i] === "}") {
+          depth--;
+          if (depth === 0) {
+            end = i;
+            break;
+          }
+        }
+        i++;
+      }
+      if (end === -1) break;
+      const inner = s.slice(idx + 2, end);
+      s = s.slice(0, idx) + `^(${inner})` + s.slice(end + 1);
+    }
+    s = s.replace(/\{/g, "(").replace(/\}/g, ")").replace(/\s+/g, " ").trim();
+    return s;
+  }
+
+  function plainToLatex(raw) {
+    const s = String(raw ?? "").trim();
+    if (!s) return "";
+    if (s.includes("\\")) return s;
+    return s
+      .replace(/[\u2212\u2013\u2014]/g, "-")
+      .replace(/\u2264|<=/g, " \\le ")
+      .replace(/\u2265|>=/g, " \\ge ")
+      .replace(/\b(and|or)\b/gi, (m) => ` \\text{ ${m.toLowerCase()} } `)
+      .replace(/\u03c0|\bpi\b/gi, "\\pi")
+      .replace(/sqrt\(([^()]+)\)/gi, "\\sqrt{$1}")
+      .replace(/\u221a(\d+)/g, "\\sqrt{$1}")
+      .replace(/\^\(([^()]+)\)/g, "^{$1}")
+      .replace(/\^(-?\d+)/g, "^{$1}")
+      .replace(/(?<![a-zA-Z0-9)])(-?\d+)\s*\/\s*(\d+)(?![a-zA-Z0-9(])/g, "\\frac{$1}{$2}")
+      .replace(/[\*\u00b7\u22c5\u00d7]/g, " \\cdot ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function extractVarsFromAst(ast, outSet) {
+    if (!ast || typeof ast !== "object") return;
+    if (ast.type === "var" && ast.name) {
+      outSet.add(ast.name);
+      return;
+    }
+    if (ast.type === "paren") extractVarsFromAst(ast.inner, outSet);
+    else if (ast.type === "neg") extractVarsFromAst(ast.arg, outSet);
+    else if (ast.type === "func") extractVarsFromAst(ast.arg, outSet);
+    else if (ast.type === "bin") {
+      extractVarsFromAst(ast.left, outSet);
+      extractVarsFromAst(ast.right, outSet);
+    }
+  }
+
+  function isSafeFrac(f) {
+    return (
+      f instanceof Fraction &&
+      Number.isSafeInteger(f.n) &&
+      Number.isSafeInteger(f.d) &&
+      f.d > 0 &&
+      Math.abs(f.n) < 1e12 &&
+      f.d < 1e12
+    );
+  }
+
+  function normCompareKey(raw) {
+    const plain = latexToPlainMath(raw);
+    const norm = normalizeInput(plain, []);
+    return norm
+      .toLowerCase()
+      .replace(/\s+(and|or)\s+/g, " $1 ")
+      .replace(/\s+/g, "");
+  }
+
+  function solveLinearInequality(plainStr, expectedVar) {
+    const norm = normalizeInput(plainStr, [expectedVar]);
+    const s = norm.replace(/\s+/g, "");
+    const m = s.match(/^(.+?)(<=|>=|<|>)(.+)$/);
+    if (!m) return null;
+    const lhsStr = m[1];
+    let op = m[2];
+    const rhsStr = m[3];
+    if (/[<>]/.test(lhsStr) || /[<>]/.test(rhsStr)) return null;
+
+    let lhsPoly, rhsPoly;
+    try {
+      lhsPoly = astToPolynomial(parseExpression(lhsStr, { alreadyNormalized: true }));
+      rhsPoly = astToPolynomial(parseExpression(rhsStr, { alreadyNormalized: true }));
+    } catch (_) {
+      return null;
+    }
+
+    const diff = lhsPoly.sub(rhsPoly);
+    if (diff.terms.size !== 1) return null;
+    const entry = Array.from(diff.terms.entries())[0];
+    if (entry[0].toLowerCase() !== expectedVar.toLowerCase()) return null;
+    const a = entry[1];
+    if (a.isZero()) return null;
+    const boundary = diff.constant.neg().div(a);
+    if (a.n < 0) op = flipInequalityOp(op);
+    return { varName: expectedVar, op, boundary };
+  }
+
+  function solveGeneralCompoundInequality(plainStr, expectedVar) {
+    const norm = normalizeInput(plainStr, [expectedVar]);
+    const lower = norm.toLowerCase().trim();
+    if (/\bor\b/.test(lower)) {
+      const parts = norm.split(/\bor\b/i).map((p) => p.trim());
+      if (parts.length !== 2) return null;
+      const a = solveLinearInequality(parts[0], expectedVar);
+      const b = solveLinearInequality(parts[1], expectedVar);
+      if (!a || !b) return null;
+      return { kind: "OR", clauses: [a, b] };
+    }
+    if (/\band\b/.test(lower)) {
+      const parts = norm.split(/\band\b/i).map((p) => p.trim());
+      if (parts.length !== 2) return null;
+      const a = solveLinearInequality(parts[0], expectedVar);
+      const b = solveLinearInequality(parts[1], expectedVar);
+      if (!a || !b) return null;
+      return normalizeAndBounds(a, b);
+    }
+    const s = norm.replace(/\s+/g, "");
+    const m = s.match(/^(.+?)(<=|>=|<|>)(.+?)(<=|>=|<|>)(.+)$/);
+    if (!m) return null;
+    const op1 = m[2];
+    const op2 = m[4];
+    const bothLt = (op1 === "<" || op1 === "<=") && (op2 === "<" || op2 === "<=");
+    const bothGt = (op1 === ">" || op1 === ">=") && (op2 === ">" || op2 === ">=");
+    if (!bothLt && !bothGt) return null;
+    const c1 = solveLinearInequality(`${m[1]}${op1}${m[3]}`, expectedVar);
+    const c2 = solveLinearInequality(`${m[3]}${op2}${m[5]}`, expectedVar);
+    if (!c1 || !c2) return null;
+    return normalizeAndBounds(c1, c2);
+  }
+
+  function extractOriginalEquationSides(problem) {
+    if (problem.equationSides && problem.equationSides.lhs && problem.equationSides.rhs) {
+      return [String(problem.equationSides.lhs), String(problem.equationSides.rhs)];
+    }
+    if (problem.promptLatex) {
+      const pPlain = latexToPlainMath(problem.promptLatex);
+      const parts = pPlain.split("=");
+      if (parts.length === 2 && parts[0].trim() && parts[1].trim()) {
+        return [parts[0].trim(), parts[1].trim()];
+      }
+    }
+    if (Array.isArray(problem.steps) && problem.steps[0] && problem.steps[0].latex) {
+      const sPlain = latexToPlainMath(problem.steps[0].latex);
+      const parts = sPlain.split("=");
+      if (parts.length === 2 && parts[0].trim() && parts[1].trim()) {
+        return [parts[0].trim(), parts[1].trim()];
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Module B3: Deterministic numeric counterexamples for wrong Practice answers.
+   */
+  function buildCounterexample(problem, rawInput) {
+    if (!problem || !problem.answer) return null;
+    const type = problem.answer.type;
+    if (type !== "expression" && type !== "equation" && type !== "literal") return null;
+
+    const plainUser = latexToPlainMath(rawInput);
+    const g = grade(problem, plainUser);
+    if (g.status !== "incorrect") return null;
+
+    const meta = problem.answer.meta || {};
+    if (normalizeSpecialAlias(problem.answer.canonical) || normalizeSpecialAlias(g.normalizedInput)) {
+      return null;
+    }
+
+    // 1. Expressions (U3.S2, U3.S3, U3.S4, U7.S1, U7.S2)
+    if (type === "expression") {
+      const baseVars = Array.isArray(problem.answer.variables) ? problem.answer.variables.slice() : [];
+      let canonAst, userAst;
+      try {
+        canonAst = parseExpression(latexToPlainMath(problem.answer.canonical), { variables: baseVars });
+        const tempSet = new Set(baseVars);
+        extractVarsFromAst(canonAst, tempSet);
+        const rawVars = Array.from(tempSet);
+        userAst = parseExpression(plainUser, { variables: rawVars });
+        extractVarsFromAst(userAst, tempSet);
+      } catch (_) {
+        return null;
+      }
+
+      const varSet = new Set(baseVars);
+      extractVarsFromAst(canonAst, varSet);
+      extractVarsFromAst(userAst, varSet);
+      const vars = Array.from(varSet);
+      if (vars.length === 0) return null;
+
+      const envs = [];
+      if (vars.length === 1) {
+        for (const c of COUNTEREXAMPLE_CANDIDATES) {
+          envs.push({ [vars[0]]: Fraction.from(c) });
+        }
+      } else {
+        for (let shift = 0; shift < COUNTEREXAMPLE_CANDIDATES.length; shift++) {
+          const env = {};
+          vars.forEach((v, idx) => {
+            env[v] = Fraction.from(COUNTEREXAMPLE_CANDIDATES[(shift + idx) % COUNTEREXAMPLE_CANDIDATES.length]);
+          });
+          envs.push(env);
+        }
+        const extraOffsets = [2, 3, 4];
+        for (const off of extraOffsets) {
+          const env = {};
+          vars.forEach((v, idx) => {
+            env[v] = Fraction.from(COUNTEREXAMPLE_CANDIDATES[(idx * off + 1) % COUNTEREXAMPLE_CANDIDATES.length]);
+          });
+          envs.push(env);
+        }
+      }
+
+      let tier1 = null;
+      let tier2 = null;
+      let tier3 = null;
+      for (const env of envs) {
+        let expectedFrac, userFrac;
+        try {
+          expectedFrac = evalAstToFraction(canonAst, env);
+          userFrac = evalAstToFraction(userAst, env);
+        } catch (_) {
+          continue;
+        }
+        if (!isSafeFrac(expectedFrac) || !isSafeFrac(userFrac)) continue;
+        if (expectedFrac.equals(userFrac)) continue;
+
+        const hit = { env, expectedFrac, userFrac };
+        if (expectedFrac.isInteger() && userFrac.isInteger()) {
+          tier1 = hit;
+          break;
+        }
+        if (!tier2 && expectedFrac.d <= 12 && userFrac.d <= 12) {
+          tier2 = hit;
+        }
+        if (!tier3) {
+          tier3 = hit;
+        }
+      }
+
+      const chosen = tier1 || tier2 || tier3;
+      if (!chosen) return null;
+
+      const expectedLatex = chosen.expectedFrac.toLatex();
+      const userLatex = chosen.userFrac.toLatex();
+      if (expectedLatex === userLatex) return null;
+
+      const substitutionLatex = vars.map((v) => `${v} = ${chosen.env[v].toLatex()}`).join(",\\; ");
+      const subPlain = vars.map((v) => `${v} = ${chosen.env[v].toCanonical()}`).join(", ");
+      return {
+        kind: "expression",
+        substitutionLatex,
+        expectedLatex,
+        userLatex,
+        plainText: `Try plugging in ${subPlain}: the original gives ${chosen.expectedFrac.toCanonical()}, but your answer gives ${chosen.userFrac.toCanonical()}.`
+      };
+    }
+
+    // 2. Literal equations (U4.S5) & 2-variable linear equations (U8.S4, U8.S5)
+    if (type === "literal" || (type === "equation" && meta.linearEquation)) {
+      const vars =
+        Array.isArray(problem.answer.variables) && problem.answer.variables.length
+          ? problem.answer.variables.slice()
+          : ["x", "y"];
+      const targetVar = meta.targetVar || (type === "literal" ? vars[0] : "y");
+      const tvLow = targetVar.toLowerCase();
+
+      const uNorm = normalizeInput(plainUser, vars);
+      const tNorm = normalizeInput(latexToPlainMath(problem.answer.canonical), vars);
+      const uParts = uNorm.split("=");
+      const tParts = tNorm.split("=");
+      if (uParts.length !== 2 || tParts.length !== 2) return null;
+
+      let uRhsStr = null;
+      if (uParts[0].trim().toLowerCase() === tvLow) uRhsStr = uParts[1].trim();
+      else if (uParts[1].trim().toLowerCase() === tvLow) uRhsStr = uParts[0].trim();
+      else return null;
+
+      const tRhsStr = tParts[0].trim().toLowerCase() === tvLow ? tParts[1].trim() : tParts[0].trim();
+      let uAst, tAst;
+      try {
+        uAst = parseExpression(uRhsStr, { variables: vars, caseInsensitive: true });
+        tAst = parseExpression(tRhsStr, { variables: vars, caseInsensitive: true });
+      } catch (_) {
+        return null;
+      }
+
+      const otherVarsDisplay = vars.filter((v) => v.toLowerCase() !== tvLow);
+      const otherVarsLow = otherVarsDisplay.map((v) => v.toLowerCase());
+
+      // Special horizontal/vertical line with no other vars in canonical expression
+      if (otherVarsLow.length === 0) {
+        try {
+          const expectedFrac = evalAstToFraction(tAst, {});
+          const userFrac = evalAstToFraction(uAst, {});
+          if (!isSafeFrac(expectedFrac) || !isSafeFrac(userFrac) || expectedFrac.equals(userFrac)) return null;
+          const expectedLatex = expectedFrac.toLatex();
+          const userLatex = userFrac.toLatex();
+          if (expectedLatex === userLatex) return null;
+          return {
+            kind: "literal",
+            substitutionLatex: "",
+            expectedLatex,
+            userLatex,
+            plainText: `The original gives ${targetVar} = ${expectedFrac.toCanonical()}, but your answer gives ${targetVar} = ${userFrac.toCanonical()}.`
+          };
+        } catch (_) {
+          return null;
+        }
+      }
+
+      const tupleCandidates = [];
+      if (otherVarsLow.length === 1) {
+        for (const c of COUNTEREXAMPLE_CANDIDATES) tupleCandidates.push([c]);
+      } else {
+        tupleCandidates.push([2, 3, 12, 4, 5, -2, -3]);
+        tupleCandidates.push([2, 3, -2, 4, 5, -3, 6]);
+        tupleCandidates.push([3, 2, 12, 5, 4, -2, -3]);
+        for (const c of COUNTEREXAMPLE_CANDIDATES) {
+          tupleCandidates.push(
+            otherVarsLow.map((_, idx) => COUNTEREXAMPLE_CANDIDATES[(idx + COUNTEREXAMPLE_CANDIDATES.indexOf(c)) % COUNTEREXAMPLE_CANDIDATES.length])
+          );
+        }
+      }
+      for (const tup of LITERAL_TEST_TUPLES) {
+        tupleCandidates.push(tup);
+      }
+
+      let tier1 = null;
+      let tier2 = null;
+      let tier3 = null;
+      for (const tup of tupleCandidates) {
+        const env = {};
+        otherVarsLow.forEach((vLow, idx) => {
+          env[vLow] = Fraction.from(tup[idx % tup.length]);
+        });
+        let expectedFrac, userFrac;
+        try {
+          expectedFrac = evalAstToFraction(tAst, env);
+          userFrac = evalAstToFraction(uAst, env);
+        } catch (_) {
+          continue;
+        }
+        if (!isSafeFrac(expectedFrac) || !isSafeFrac(userFrac)) continue;
+        if (expectedFrac.equals(userFrac)) continue;
+        const hit = { env, expectedFrac, userFrac };
+        if (expectedFrac.isInteger() && userFrac.isInteger()) {
+          tier1 = hit;
+          break;
+        }
+        if (!tier2 && expectedFrac.d <= 12 && userFrac.d <= 12) {
+          tier2 = hit;
+        }
+        if (!tier3) {
+          tier3 = hit;
+        }
+      }
+
+      const chosen = tier1 || tier2 || tier3;
+      if (!chosen) return null;
+
+      const expectedLatex = chosen.expectedFrac.toLatex();
+      const userLatex = chosen.userFrac.toLatex();
+      if (expectedLatex === userLatex) return null;
+
+      const substitutionLatex = otherVarsDisplay
+        .map((vDisp) => `${vDisp} = ${chosen.env[vDisp.toLowerCase()].toLatex()}`)
+        .join(",\\; ");
+      const subPlain = otherVarsDisplay
+        .map((vDisp) => `${vDisp} = ${chosen.env[vDisp.toLowerCase()].toCanonical()}`)
+        .join(", ");
+
+      return {
+        kind: "literal",
+        substitutionLatex,
+        expectedLatex,
+        userLatex,
+        plainText: `Try plugging in ${subPlain}: the original gives ${targetVar} = ${chosen.expectedFrac.toCanonical()}, but your answer gives ${targetVar} = ${chosen.userFrac.toCanonical()}.`
+      };
+    }
+
+    // 3. Single-variable equation (U4.S1-U4.S4, U4.S6)
+    const v = (problem.answer.variables && problem.answer.variables[0]) || "x";
+    const norm = normalizeInput(plainUser, [v]);
+    let rhsStr = norm;
+    if (norm.includes("=")) {
+      const parts = norm.split("=");
+      if (parts.length !== 2) return null;
+      if (parts[0].trim().toLowerCase() === v.toLowerCase()) rhsStr = parts[1].trim();
+      else if (parts[1].trim().toLowerCase() === v.toLowerCase()) rhsStr = parts[0].trim();
+      else return null;
+    }
+
+    let uFrac;
+    try {
+      uFrac = evalAstToFraction(parseExpression(rhsStr, { alreadyNormalized: true }));
+    } catch (_) {
+      return null;
+    }
+    if (!isSafeFrac(uFrac)) return null;
+
+    const sides = extractOriginalEquationSides(problem);
+    if (!sides) return null;
+
+    let lhsVal, rhsVal;
+    try {
+      const lhsAst = parseExpression(sides[0], { variables: [v] });
+      const rhsAst = parseExpression(sides[1], { variables: [v] });
+      lhsVal = evalAstToFraction(lhsAst, { [v]: uFrac });
+      rhsVal = evalAstToFraction(rhsAst, { [v]: uFrac });
+    } catch (_) {
+      return null;
+    }
+    if (!isSafeFrac(lhsVal) || !isSafeFrac(rhsVal) || lhsVal.equals(rhsVal)) return null;
+
+    const expectedLatex = lhsVal.toLatex();
+    const userLatex = rhsVal.toLatex();
+    if (expectedLatex === userLatex) return null;
+
+    return {
+      kind: "equation",
+      substitutionLatex: `${v} = ${uFrac.toLatex()}`,
+      expectedLatex,
+      userLatex,
+      lhsLatex: expectedLatex,
+      rhsLatex: userLatex,
+      plainText: `Test your answer ${v} = ${uFrac.toCanonical()}: Left side = ${lhsVal.toCanonical()}, Right side = ${rhsVal.toCanonical()} (not equal).`
+    };
+  }
+
+  /**
+   * Module B7: Live Step-by-Step Line Checker for intermediate algebra lines.
+   */
+  function checkIntermediateStep(problem, currentLineRaw, prevLineRaw = "") {
+    if (!problem || !problem.answer) {
+      return { status: "invalid", latex: "", message: "No active problem.", counterexample: null };
+    }
+    const rawStr = String(currentLineRaw ?? "").trim();
+    if (!rawStr) {
+      return { status: "invalid", latex: "", message: "Type a step to check.", counterexample: null };
+    }
+
+    const latex = plainToLatex(rawStr);
+    const type = problem.answer.type;
+    const vars = Array.isArray(problem.answer.variables) ? problem.answer.variables : [];
+    const meta = problem.answer.meta || {};
+
+    // Handle \implies steps (e.g., U4.S3 "-10 = -7 \implies \text{No Solution}")
+    if (/\\implies/.test(rawStr)) {
+      const parts = rawStr.split(/\\implies/);
+      if (parts.length === 2) {
+        const rhsClean = parts[1].replace(/\\text\s*\{([^}]*)\}/g, "$1").trim();
+        const rhsGrade = grade(problem, rhsClean);
+        if (rhsGrade.status === "correct") {
+          const lhsRes = checkIntermediateStep(problem, parts[0].trim(), prevLineRaw);
+          if (lhsRes.status === "valid" || lhsRes.status === "unchanged" || lhsRes.status === "final") {
+            return {
+              status: "final",
+              latex,
+              message: "Looks done — ready to submit!",
+              counterexample: null
+            };
+          }
+        }
+      }
+    }
+
+    // Handle \iff steps (e.g., U5.S1 "-6 \le x \iff x \ge -6")
+    if (/\\iff/.test(rawStr)) {
+      const parts = rawStr.split(/\\iff/);
+      if (parts.length === 2) {
+        const leftRes = checkIntermediateStep(problem, parts[0].trim(), "");
+        const rightRes = checkIntermediateStep(problem, parts[1].trim(), "");
+        const leftOk = leftRes.status === "valid" || leftRes.status === "final" || leftRes.status === "unchanged";
+        const rightOk = rightRes.status === "valid" || rightRes.status === "final" || rightRes.status === "unchanged";
+        if (leftOk && rightOk) {
+          return {
+            status: rightRes.status === "final" ? "final" : "valid",
+            latex,
+            message: rightRes.status === "final" ? "Looks done — ready to submit!" : "Still equivalent — keep going",
+            counterexample: null
+          };
+        }
+      }
+    }
+
+    const plain = latexToPlainMath(rawStr);
+    const isUnchanged = () => Boolean(prevLineRaw && normCompareKey(plain) === normCompareKey(prevLineRaw));
+
+    // 1. Expressions (U3.S2, U3.S3, U3.S4, U7.S1, U7.S2)
+    if (type === "expression") {
+      const equivExpr = (candPlain) => {
+        const normCand = normalizeInput(candPlain, vars);
+        const normCanon = normalizeInput(latexToPlainMath(problem.answer.canonical), vars);
+        if (!normCand) return { ok: false, invalid: true };
+        try {
+          const userAst = parseExpression(normCand, { alreadyNormalized: true });
+          const canonAst = parseExpression(normCanon, { alreadyNormalized: true });
+          if (meta.monomial) {
+            const um = astToMonomial(userAst).monomial;
+            const cm = astToMonomial(canonAst).monomial;
+            return { ok: um.equals(cm), invalid: false };
+          }
+          const up = astToPolynomial(userAst);
+          const cp = astToPolynomial(canonAst);
+          return { ok: up.equals(cp), invalid: false };
+        } catch (_) {
+          // Try monomial fallback if polynomial failed (e.g. negative exponents in intermediate step)
+          try {
+            const um = astToMonomial(parseExpression(normCand, { alreadyNormalized: true })).monomial;
+            const cm = astToMonomial(parseExpression(normCanon, { alreadyNormalized: true })).monomial;
+            return { ok: um.equals(cm), invalid: false };
+          } catch (_2) {
+            return { ok: false, invalid: true };
+          }
+        }
+      };
+
+      if (plain.includes("=")) {
+        const parts = plain.split("=").map((p) => p.trim());
+        if (parts.length < 2 || parts.some((p) => !p)) {
+          return { status: "invalid", latex, message: "Check your typing—something looks incomplete.", counterexample: null };
+        }
+        for (const part of parts) {
+          const r = equivExpr(part);
+          if (r.invalid) {
+            return { status: "invalid", latex, message: "Check your typing—something looks incomplete.", counterexample: null };
+          }
+          if (!r.ok) {
+            return {
+              status: "changed",
+              latex,
+              message: "Wait — something changed on this line",
+              counterexample: buildCounterexample(problem, part)
+            };
+          }
+        }
+        const lastGrade = grade(problem, parts[parts.length - 1]);
+        if (lastGrade.status === "correct") {
+          return { status: "final", latex, message: "That's fully simplified — ready to submit!", counterexample: null };
+        }
+        return isUnchanged()
+          ? { status: "unchanged", latex, message: "Same as the previous line — keep going", counterexample: null }
+          : { status: "valid", latex, message: "Still equivalent — keep going", counterexample: null };
+      }
+
+      const g = grade(problem, plain);
+      if (g.status === "correct") {
+        return { status: "final", latex, message: "That's fully simplified — ready to submit!", counterexample: null };
+      }
+      const eqRes = equivExpr(plain);
+      if (eqRes.invalid) {
+        return { status: "invalid", latex, message: "Check your typing—something looks incomplete.", counterexample: null };
+      }
+      if (eqRes.ok) {
+        return isUnchanged()
+          ? { status: "unchanged", latex, message: "Same as the previous line — keep going", counterexample: null }
+          : { status: "valid", latex, message: "Still equivalent — keep going", counterexample: null };
+      }
+      return {
+        status: "changed",
+        latex,
+        message: "Wait — something changed on this line",
+        counterexample: buildCounterexample(problem, plain)
+      };
+    }
+
+    // 2. Literal equations (U4.S5) & 2-variable linear equations (U8.S4, U8.S5)
+    if (type === "literal" || (type === "equation" && meta.linearEquation)) {
+      const litVars = vars.length ? vars : ["x", "y"];
+      const targetVar = meta.targetVar || (type === "literal" ? litVars[0] : "y");
+      const tvLow = targetVar.toLowerCase();
+
+      const g = grade(problem, plain);
+      if (g.status === "correct") {
+        return { status: "final", latex, message: "Solved — ready to submit!", counterexample: null };
+      }
+      if (!plain.includes("=")) {
+        return { status: "invalid", latex, message: "Include an = sign on each equation step.", counterexample: null };
+      }
+      const parts = plain.split("=").map((p) => p.trim());
+      if (parts.length !== 2 || !parts[0] || !parts[1]) {
+        return { status: "invalid", latex, message: "Check your typing—something looks incomplete.", counterexample: null };
+      }
+      const canonParts = latexToPlainMath(problem.answer.canonical).split("=").map((p) => p.trim());
+      if (canonParts.length !== 2) {
+        return { status: "invalid", latex, message: "Cannot compare step.", counterexample: null };
+      }
+      const canonRhsStr = canonParts[0].toLowerCase() === tvLow ? canonParts[1] : canonParts[0];
+
+      let uLhsAst, uRhsAst, canonRhsAst;
+      try {
+        uLhsAst = parseExpression(parts[0], { variables: litVars, caseInsensitive: true });
+        uRhsAst = parseExpression(parts[1], { variables: litVars, caseInsensitive: true });
+        canonRhsAst = parseExpression(canonRhsStr, { variables: litVars, caseInsensitive: true });
+      } catch (_) {
+        return { status: "invalid", latex, message: "Check your typing—something looks incomplete.", counterexample: null };
+      }
+
+      const otherVarsLow = litVars.map((v) => v.toLowerCase()).filter((v) => v !== tvLow);
+      let allMatch = true;
+      let nonTrivial = false;
+      for (const tup of LITERAL_TEST_TUPLES) {
+        const env = {};
+        otherVarsLow.forEach((vLow, idx) => {
+          env[vLow] = Fraction.from(tup[idx % tup.length]);
+        });
+        try {
+          const tvVal = evalAstToFraction(canonRhsAst, env);
+          env[tvLow] = tvVal;
+          const lVal = evalAstToFraction(uLhsAst, env);
+          const rVal = evalAstToFraction(uRhsAst, env);
+          if (!lVal.equals(rVal)) {
+            allMatch = false;
+            break;
+          }
+          // Verify equation actually depends on targetVar (reject trivial 0 = 0)
+          const envPerturbed = Object.assign({}, env, { [tvLow]: tvVal.add(Fraction.ONE) });
+          const lPert = evalAstToFraction(uLhsAst, envPerturbed);
+          const rPert = evalAstToFraction(uRhsAst, envPerturbed);
+          if (!lPert.equals(rPert)) nonTrivial = true;
+        } catch (_) {
+          allMatch = false;
+          break;
+        }
+      }
+
+      if (allMatch && nonTrivial) {
+        return isUnchanged()
+          ? { status: "unchanged", latex, message: "Same as the previous line — keep going", counterexample: null }
+          : { status: "valid", latex, message: "Still equivalent — keep going", counterexample: null };
+      }
+      return {
+        status: "changed",
+        latex,
+        message: "Wait — something changed on this line",
+        counterexample: buildCounterexample(problem, plain)
+      };
+    }
+
+    // 3. Single-variable equations (U4.S1–U4.S4)
+    if (type === "equation") {
+      const targetAlias = normalizeSpecialAlias(problem.answer.canonical);
+      const g = grade(problem, plain);
+      if (g.status === "correct") {
+        return { status: "final", latex, message: "Solved — ready to submit!", counterexample: null };
+      }
+      if (!plain.includes("=")) {
+        return { status: "invalid", latex, message: "Include an = sign on each equation step.", counterexample: null };
+      }
+
+      const v = vars[0] || "x";
+      const checkPair = (lhsStr, rhsStr) => {
+        let lhsPoly, rhsPoly;
+        try {
+          lhsPoly = astToPolynomial(parseExpression(lhsStr, { variables: [v] }));
+          rhsPoly = astToPolynomial(parseExpression(rhsStr, { variables: [v] }));
+        } catch (_) {
+          return { invalid: true, equiv: false, diff: null };
+        }
+        const diff = lhsPoly.sub(rhsPoly);
+        for (const k of diff.terms.keys()) {
+          if (k !== v) return { invalid: false, equiv: false, diff };
+        }
+        const a = diff.terms.get(v) || Fraction.ZERO;
+        const b = diff.constant;
+        if (targetAlias === "INFINITE") {
+          return { invalid: false, equiv: diff.isZero(), diff };
+        }
+        if (targetAlias === "NO_SOLUTION") {
+          return { invalid: false, equiv: a.isZero() && !b.isZero(), diff };
+        }
+        const canonValStr = problem.answer.canonical.includes("=")
+          ? problem.answer.canonical.split("=")[1].trim()
+          : problem.answer.canonical.trim();
+        const r = Fraction.from(canonValStr);
+        const equiv = !a.isZero() && diff.substitute({ [v]: r }).isZero();
+        return { invalid: false, equiv, diff, a, b };
+      };
+
+      const eqParts = plain.split("=").map((p) => p.trim());
+      if (eqParts.length < 2 || eqParts.some((p) => !p)) {
+        return { status: "invalid", latex, message: "Check your typing—something looks incomplete.", counterexample: null };
+      }
+
+      let lastRes = null;
+      for (let i = 1; i < eqParts.length; i++) {
+        const res = checkPair(eqParts[0], eqParts[i]);
+        lastRes = res;
+        if (res.invalid) {
+          return { status: "invalid", latex, message: "Check your typing—something looks incomplete.", counterexample: null };
+        }
+        if (!res.equiv) {
+          let ce = null;
+          if (!targetAlias && res.a && !res.a.isZero()) {
+            const u = res.b.neg().div(res.a);
+            ce = buildCounterexample(problem, `${v} = ${u.toCanonical()}`);
+          }
+          return {
+            status: "changed",
+            latex,
+            message: "Wait — something changed on this line",
+            counterexample: ce
+          };
+        }
+      }
+
+      if (eqParts.length > 2) {
+        const tailGrade = grade(problem, `${eqParts[0]} = ${eqParts[eqParts.length - 1]}`);
+        if (tailGrade.status === "correct") {
+          return { status: "final", latex, message: "Solved — ready to submit!", counterexample: null };
+        }
+      }
+      void lastRes;
+      return isUnchanged()
+        ? { status: "unchanged", latex, message: "Same as the previous line — keep going", counterexample: null }
+        : { status: "valid", latex, message: "Still equivalent — keep going", counterexample: null };
+    }
+
+    // 4. Single inequalities (U5.S1, U5.S2, U5.S3)
+    if (type === "inequality") {
+      const g = grade(problem, plain);
+      if (g.status === "correct") {
+        return { status: "final", latex, message: "Solved — ready to submit!", counterexample: null };
+      }
+      const v = vars[0] || "x";
+      const userIneq = solveLinearInequality(plain, v);
+      if (!userIneq) {
+        return {
+          status: "invalid",
+          latex,
+          message: `Enter an inequality step with ${v} and <, <=, >, or >=.`,
+          counterexample: null
+        };
+      }
+      const targetIneq = parseSingleInequality(normalizeInput(problem.answer.canonical, vars), v);
+      if (userIneq.op === targetIneq.op && userIneq.boundary.equals(targetIneq.boundary)) {
+        return isUnchanged()
+          ? { status: "unchanged", latex, message: "Same as the previous line — keep going", counterexample: null }
+          : { status: "valid", latex, message: "Still equivalent — keep going", counterexample: null };
+      }
+      if (userIneq.boundary.equals(targetIneq.boundary) && userIneq.op === flipInequalityOp(targetIneq.op)) {
+        return {
+          status: "changed",
+          latex,
+          message: "Wait — something changed on this line (check whether the inequality sign should flip)",
+          counterexample: null
+        };
+      }
+      return {
+        status: "changed",
+        latex,
+        message: "Wait — something changed on this line",
+        counterexample: null
+      };
+    }
+
+    // 5. Compound inequalities (U5.S4)
+    if (type === "compound_inequality") {
+      const g = grade(problem, plain);
+      if (g.status === "correct") {
+        return { status: "final", latex, message: "Solved — ready to submit!", counterexample: null };
+      }
+      const v = vars[0] || "x";
+      const userComp = solveGeneralCompoundInequality(plain, v);
+      if (!userComp) {
+        return {
+          status: "invalid",
+          latex,
+          message: "Enter a compound inequality step like -12 < 2x <= -4 or 3x < -9 or 2x > 2.",
+          counterexample: null
+        };
+      }
+      const targetComp = parseCompoundInequality(normalizeInput(problem.answer.canonical, vars), v);
+      let match = false;
+      if (userComp.kind === targetComp.kind) {
+        if (userComp.kind === "AND") {
+          match =
+            userComp.low.val.equals(targetComp.low.val) &&
+            userComp.low.inclusive === targetComp.low.inclusive &&
+            userComp.high.val.equals(targetComp.high.val) &&
+            userComp.high.inclusive === targetComp.high.inclusive;
+        } else {
+          const sameClause = (a, b) => a.op === b.op && a.boundary.equals(b.boundary);
+          match =
+            (sameClause(userComp.clauses[0], targetComp.clauses[0]) &&
+              sameClause(userComp.clauses[1], targetComp.clauses[1])) ||
+            (sameClause(userComp.clauses[0], targetComp.clauses[1]) &&
+              sameClause(userComp.clauses[1], targetComp.clauses[0]));
+        }
+      }
+      if (match) {
+        return isUnchanged()
+          ? { status: "unchanged", latex, message: "Same as the previous line — keep going", counterexample: null }
+          : { status: "valid", latex, message: "Still equivalent — keep going", counterexample: null };
+      }
+      return {
+        status: "changed",
+        latex,
+        message: "Wait — something changed on this line",
+        counterexample: null
+      };
+    }
+
+    return { status: "invalid", latex, message: "Step checker is not available for this answer type.", counterexample: null };
+  }
+
+  // =========================================================================
   // 5. CANONICAL 51-SKILL REGISTRY & PREREQUISITE REFRESHERS
   // =========================================================================
 
@@ -7610,6 +8494,378 @@
   }
 
   // =========================================================================
+  // 10B. OPTIONAL SANITY CHECK / ESTIMATION GENERATOR (06a Module 4)
+  // =========================================================================
+
+  function generateSanityCheck(unit, seed, options = {}) {
+    const rawSeed = seed !== undefined ? seed : 1;
+    let resolvedUnit;
+    if (String(unit).toLowerCase() === "mixed") {
+      const rawUnlocked = Array.isArray(options.unlockedUnits) ? options.unlockedUnits : [];
+      const pool = Array.from(
+        new Set(rawUnlocked.map(Number).filter((u) => Number.isInteger(u) && u >= 1 && u <= 9))
+      ).sort((a, b) => a - b);
+      const activePool = pool.length ? pool : [1, 2, 3, 4, 5, 6, 7, 8, 9];
+      const mixRng = createRng(hashSeed(`SC-MIX:${rawSeed}`));
+      resolvedUnit = mixRng.pick(activePool);
+    } else {
+      resolvedUnit = Number(unit);
+      if (!Number.isInteger(resolvedUnit) || resolvedUnit < 1 || resolvedUnit > 9) {
+        throw new RangeError(`generateSanityCheck: unit must be 1..9 or "mixed", got ${unit}`);
+      }
+    }
+
+    const rng = createRng(hashSeed(`SC-U${resolvedUnit}:${rawSeed}`));
+    const id = `SC-U${resolvedUnit}:${rawSeed}`;
+
+    if (resolvedUnit === 1) {
+      if (rng.next() < 0.5) {
+        // Template 1: Sign of a sum/diff (-a + b, a - b, -a - b)
+        const form = rng.pick(["-a+b", "a-b", "-a-b"]);
+        const a = rng.int(2, 25);
+        let b = rng.int(2, 25);
+        while (b === a) b = rng.int(2, 25);
+        let val;
+        let promptLatex;
+        let oneLineWhy;
+        if (form === "-a+b") {
+          val = -a + b;
+          promptLatex = `-${a} + ${b}`;
+          oneLineWhy = val < 0
+            ? `−${a} has a larger magnitude than +${b}, so the negative side wins.`
+            : `+${b} has a larger magnitude than −${a}, so the positive side wins.`;
+        } else if (form === "a-b") {
+          val = a - b;
+          promptLatex = `${a} - ${b}`;
+          oneLineWhy = val < 0
+            ? `Subtracting ${b} from ${a} crosses past 0 into negative territory.`
+            : `${a} is larger than ${b}, so ${a} − ${b} stays positive.`;
+        } else {
+          val = -a - b;
+          promptLatex = `-${a} - ${b}`;
+          oneLineWhy = `Starting at −${a} and moving ${b} further left stays negative.`;
+        }
+        return {
+          id,
+          unit: 1,
+          templateId: "U1_SIGN_SUM_DIFF",
+          promptText: "Without computing the exact total, is the result negative or positive?",
+          promptLatex,
+          leftLabel: "Negative",
+          rightLabel: "Positive",
+          correctSide: val < 0 ? "left" : "right",
+          oneLineWhy
+        };
+      }
+
+      // Template 2: Sign of an exponent expression (-a^n, (-a)^n, -(-a)^n)
+      const a = rng.int(2, 9);
+      const isEven = rng.next() < 0.65;
+      const n = isEven ? rng.pick([2, 4]) : rng.pick([3, 5]);
+      const form = rng.pick(["-a^n", "(-a)^n", "-(-a)^n"]);
+      let isNeg;
+      let promptLatex;
+      let parenNote;
+      if (form === "-a^n") {
+        isNeg = true;
+        promptLatex = `-${a}^{${n}}`;
+        parenNote = `No parentheses around −${a}, so the minus waits outside`;
+      } else if (form === "(-a)^n") {
+        isNeg = !isEven;
+        promptLatex = `(-${a})^{${n}}`;
+        parenNote = isEven
+          ? `Parentheses wrap −${a} and exponent ${n} is even`
+          : `Parentheses wrap −${a} and exponent ${n} is odd`;
+      } else {
+        isNeg = isEven;
+        promptLatex = `-(-${a})^{${n}}`;
+        parenNote = isEven
+          ? `(-${a})^${n} is positive, then the outside minus flips it`
+          : `(-${a})^${n} is negative, then the outside minus flips it`;
+      }
+      const sideWord = isNeg ? "negative" : "positive";
+      return {
+        id,
+        unit: 1,
+        templateId: "U1_SIGN_EXP",
+        promptText: "Watch the parentheses: is this power negative or positive?",
+        promptLatex,
+        leftLabel: "Negative",
+        rightLabel: "Positive",
+        correctSide: isNeg ? "left" : "right",
+        oneLineWhy: `${parenNote}: the expression evaluates to a ${sideWord} value.`
+      };
+    }
+
+    if (resolvedUnit === 2) {
+      if (rng.next() < 0.5) {
+        // Template 3: Sign of unlike-denominator fraction sum (> 2/3 vs < 1/3)
+        const bigPool = [[3, 4], [4, 5], [5, 6], [7, 8], [8, 9], [5, 7]];
+        const smallPool = [[1, 4], [1, 5], [1, 6], [1, 7], [1, 8], [1, 9], [2, 7], [2, 9]];
+        const [bn, bd] = rng.pick(bigPool);
+        let [sn, sd] = rng.pick(smallPool);
+        while (sd === bd) [sn, sd] = rng.pick(smallPool);
+        const bigIsNeg = rng.next() < 0.5;
+        const bigFirst = rng.next() < 0.5;
+        let promptLatex;
+        if (bigFirst) {
+          promptLatex = `${bigIsNeg ? "-" : ""}\\frac{${bn}}{${bd}} ${bigIsNeg ? "+" : "-"} \\frac{${sn}}{${sd}}`;
+        } else {
+          promptLatex = `${bigIsNeg ? "" : "-"}\\frac{${sn}}{${sd}} ${bigIsNeg ? "-" : "+"} \\frac{${bn}}{${bd}}`;
+        }
+        return {
+          id,
+          unit: 2,
+          templateId: "U2_FRAC_SUM_SIGN",
+          promptText: "Without computing the exact LCD, is the result positive or negative?",
+          promptLatex,
+          leftLabel: "Negative",
+          rightLabel: "Positive",
+          correctSide: bigIsNeg ? "left" : "right",
+          oneLineWhy: `${bn}/${bd} is larger than ${sn}/${sd}, so its ${bigIsNeg ? "negative" : "positive"} sign wins.`
+        };
+      }
+
+      // Template 4: Fraction vs 1/2 benchmark
+      const d = rng.int(5, 15);
+      const candidates = [];
+      for (let num = 1; num < d; num++) {
+        if (2 * num !== d && gcd(num, d) === 1) candidates.push(num);
+      }
+      const n = candidates.length ? rng.pick(candidates) : 1;
+      const isLess = 2 * n < d;
+      const halfDisp = d % 2 === 0 ? String(d / 2) : (d / 2).toFixed(1);
+      return {
+        id,
+        unit: 2,
+        templateId: "U2_FRAC_HALF_BENCHMARK",
+        promptText: "Compare this fraction to the 1/2 benchmark:",
+        promptLatex: `\\frac{${n}}{${d}}`,
+        leftLabel: "Less than 1/2",
+        rightLabel: "Greater than 1/2",
+        correctSide: isLess ? "left" : "right",
+        oneLineWhy: `Half of ${d} is ${halfDisp}, and ${n} is ${isLess ? "less than" : "greater than"} ${halfDisp}.`
+      };
+    }
+
+    if (resolvedUnit === 3) {
+      // Template 5: Constant sign after negative distribution c(ax +- b)
+      const c = -rng.int(2, 5);
+      const a = rng.int(1, 5);
+      const bAbs = rng.int(1, 9);
+      const b = rng.next() < 0.5 ? -bAbs : bAbs;
+      const axStr = a === 1 ? "x" : `${a}x`;
+      const bStr = b > 0 ? `+ ${bAbs}` : `- ${bAbs}`;
+      const prod = c * b;
+      const bDisp = b < 0 ? `−${bAbs}` : `+${bAbs}`;
+      return {
+        id,
+        unit: 3,
+        templateId: "U3_DIST_CONST_SIGN",
+        promptText: "After distributing, does the simplified expression end in − or +?",
+        promptLatex: `${c}(${axStr} ${bStr})`,
+        leftLabel: "Ends in −",
+        rightLabel: "Ends in +",
+        correctSide: prod < 0 ? "left" : "right",
+        oneLineWhy: `Outside (${c}) times inside (${bDisp}) gives a ${prod < 0 ? "negative" : "positive"} constant (${prod}).`
+      };
+    }
+
+    if (resolvedUnit === 4) {
+      // Template 6: Is x positive or negative?
+      const isOneStep = rng.next() < 0.4;
+      const a = (rng.next() < 0.5 ? -1 : 1) * rng.int(2, 7);
+      const k = (rng.next() < 0.5 ? -1 : 1) * rng.int(2, 9);
+      const rhs = a * k; // guaranteed non-zero
+      let promptLatex;
+      if (isOneStep) {
+        promptLatex = `${a}x = ${rhs}`;
+      } else {
+        const b = (rng.next() < 0.5 ? -1 : 1) * rng.int(2, 12);
+        const c = rhs + b; // c - b = rhs != 0
+        const bStr = b > 0 ? `+ ${b}` : `- ${Math.abs(b)}`;
+        promptLatex = `${a}x ${bStr} = ${c}`;
+      }
+      return {
+        id,
+        unit: 4,
+        templateId: "U4_EQ_X_SIGN",
+        promptText: "Without solving all the way, is the solution x negative or positive?",
+        promptLatex,
+        leftLabel: "x < 0",
+        rightLabel: "x > 0",
+        correctSide: k < 0 ? "left" : "right",
+        oneLineWhy: `Isolating x leaves ${a}x = ${rhs}, so ${rhs} ÷ (${a}) is ${k < 0 ? "negative" : "positive"}.`
+      };
+    }
+
+    if (resolvedUnit === 5) {
+      // Template 7: Flip or Keep the inequality sign? (strict 50/50)
+      const shouldFlip = rng.next() < 0.5;
+      const absA = rng.int(2, 8);
+      const k = rng.int(2, 9);
+      const sym = rng.pick(["<", "\\le", ">", "\\ge"]);
+      const a = shouldFlip ? -absA : absA;
+      const rhs = shouldFlip ? (rng.next() < 0.5 ? absA * k : -absA * k) : -absA * k;
+      return {
+        id,
+        unit: 5,
+        templateId: "U5_INEQ_FLIP_KEEP",
+        promptText: "To isolate x in one step, do you keep or flip the inequality symbol?",
+        promptLatex: `${a}x ${sym} ${rhs}`,
+        leftLabel: "Keep Sign",
+        rightLabel: "Flip Sign",
+        correctSide: shouldFlip ? "right" : "left",
+        oneLineWhy: `You divide by ${a} (${shouldFlip ? "negative" : "positive"}), so you ${shouldFlip ? "flip" : "keep"} the sign.`
+      };
+    }
+
+    if (resolvedUnit === 6) {
+      if (rng.next() < 0.5) {
+        // Template 8: Mental percent ballpark
+        const bank = [
+          [15, 80, 12, "10% of 80 is 8, plus half of that (4) = 12."],
+          [25, 120, 30, "25% is 1/4 of 120 = 30."],
+          [120, 50, 60, "100% of 50 is 50, plus 20% (10) = 60."],
+          [20, 90, 18, "10% of 90 is 9, doubled = 18."],
+          [15, 40, 6, "10% of 40 is 4, plus half of that (2) = 6."],
+          [30, 70, 21, "10% of 70 is 7, times 3 = 21."],
+          [150, 40, 60, "100% of 40 is 40, plus half (20) = 60."],
+          [10, 250, 25, "10% shifts one decimal place: 250 → 25."],
+          [25, 60, 15, "25% is 1/4 of 60 = 15."],
+          [75, 80, 60, "75% is 3/4 of 80 = 60."]
+        ];
+        const [pct, base, exact, hint] = rng.pick(bank);
+        let decoy = rng.next() < 0.5 ? Math.round(exact * 2.5) : Math.max(1, Math.round(exact * 0.4));
+        if (decoy === exact) decoy = Math.round(exact * 2.5);
+        const exactOnLeft = rng.next() < 0.5;
+        const leftVal = exactOnLeft ? exact : decoy;
+        const rightVal = exactOnLeft ? decoy : exact;
+        return {
+          id,
+          unit: 6,
+          templateId: "U6_PCT_BALLPARK",
+          promptText: "Which estimate is closer to the exact result?",
+          promptLatex: `${pct}\\% \\text{ of } ${base}`,
+          leftLabel: `Closer to ${leftVal}`,
+          rightLabel: `Closer to ${rightVal}`,
+          correctSide: exactOnLeft ? "left" : "right",
+          oneLineWhy: hint
+        };
+      }
+
+      // Template 9: Reverse-percent size check (discount vs markup/tax)
+      const sale = rng.pick([30, 40, 45, 60, 75, 80, 90, 120]);
+      const pct = rng.pick([10, 15, 20, 25, 30]);
+      const isDiscount = rng.next() < 0.5;
+      if (isDiscount) {
+        return {
+          id,
+          unit: 6,
+          templateId: "U6_REV_PCT_SIZE",
+          promptText: `After a ${pct}% discount, a jacket costs $${sale}. The original price was...`,
+          promptLatex: `${pct}\\%\\text{ off} \\implies \\$${sale}`,
+          leftLabel: `Less than $${sale}`,
+          rightLabel: `More than $${sale}`,
+          correctSide: "right",
+          oneLineWhy: `A discount shrinks the price, so the original MUST be higher than $${sale}.`
+        };
+      }
+      const kind = rng.next() < 0.5 ? "markup" : "tax";
+      return {
+        id,
+        unit: 6,
+        templateId: "U6_REV_PCT_SIZE",
+        promptText: `After a ${pct}% ${kind}, an item costs $${sale}. The price before ${kind} was...`,
+        promptLatex: `+${pct}\\%\\text{ ${kind}} \\implies \\$${sale}`,
+        leftLabel: `Less than $${sale}`,
+        rightLabel: `More than $${sale}`,
+        correctSide: "left",
+        oneLineWhy: `Adding ${kind} raises the price, so the original MUST be lower than $${sale}.`
+      };
+    }
+
+    if (resolvedUnit === 7) {
+      // Template 10: Radical integer bracket (k^2 + 2 <= n <= (k+1)^2 - 2)
+      const k = rng.int(3, 11);
+      const n = rng.int(k * k + 2, (k + 1) * (k + 1) - 2);
+      const altHigher = rng.next() < 0.5;
+      const leftLabel = altHigher ? `Between ${k} and ${k + 1}` : `Between ${k - 1} and ${k}`;
+      const rightLabel = altHigher ? `Between ${k + 1} and ${k + 2}` : `Between ${k} and ${k + 1}`;
+      return {
+        id,
+        unit: 7,
+        templateId: "U7_RADICAL_BRACKET",
+        promptText: "Which two consecutive whole numbers bracket this square root?",
+        promptLatex: `\\sqrt{${n}}`,
+        leftLabel,
+        rightLabel,
+        correctSide: altHigher ? "left" : "right",
+        oneLineWhy: `${k}² = ${k * k} and ${k + 1}² = ${(k + 1) * (k + 1)}, so √${n} sits right between them.`
+      };
+    }
+
+    if (resolvedUnit === 8) {
+      // Template 11: Slope sign from two points (x2 > x1, y2 != y1)
+      const x1 = rng.int(-6, 4);
+      const dx = rng.int(1, 6);
+      const x2 = x1 + dx;
+      const y1 = rng.int(-6, 6);
+      const dy = rng.pick([-6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6]);
+      const y2 = y1 + dy;
+      return {
+        id,
+        unit: 8,
+        templateId: "U8_SLOPE_SIGN",
+        promptText: "Does the line through these points have a negative or positive slope?",
+        promptLatex: `(${x1}, ${y1}) \\text{ to } (${x2}, ${y2})`,
+        leftLabel: "Negative Slope",
+        rightLabel: "Positive Slope",
+        correctSide: dy < 0 ? "left" : "right",
+        oneLineWhy: `As x moves right from ${x1} to ${x2}, y moves ${dy < 0 ? "down" : "up"} from ${y1} to ${y2}.`
+      };
+    }
+
+    // resolvedUnit === 9 — Template 12: Pythagorean setup check
+    const triples = [
+      [3, 4, 5],
+      [5, 12, 13],
+      [6, 8, 10],
+      [8, 15, 17],
+      [9, 12, 15],
+      [7, 24, 25]
+    ];
+    const [a, b, c] = rng.pick(triples);
+    const missingLeg = rng.next() < 0.5;
+    if (missingLeg) {
+      const givenLeg = rng.next() < 0.5 ? a : b;
+      return {
+        id,
+        unit: 9,
+        templateId: "U9_PYTH_SETUP",
+        promptText: `Given hypotenuse ${c} and leg ${givenLeg}, the missing leg is...`,
+        promptLatex: `c = ${c},\\; a = ${givenLeg}`,
+        leftLabel: `Shorter than ${c}`,
+        rightLabel: `Longer than ${c}`,
+        correctSide: "left",
+        oneLineWhy: `The hypotenuse is always the longest side, so any leg must be shorter than ${c}.`
+      };
+    }
+    const maxLeg = Math.max(a, b);
+    return {
+      id,
+      unit: 9,
+      templateId: "U9_PYTH_SETUP",
+      promptText: `Given legs ${a} and ${b}, the missing hypotenuse is...`,
+      promptLatex: `a = ${a},\\; b = ${b}`,
+      leftLabel: `Shorter than ${maxLeg}`,
+      rightLabel: `Longer than ${maxLeg}`,
+      correctSide: "right",
+      oneLineWhy: `The hypotenuse is always the longest side, so it must be longer than ${maxLeg}.`
+    };
+  }
+
+  // =========================================================================
   // 11. PUBLIC API EXPORT (window.Engine + CommonJS)
   // =========================================================================
 
@@ -7623,7 +8879,10 @@
     generate,
     generateTwin,
     grade,
+    buildCounterexample,
+    checkIntermediateStep,
     generateAssessment,
+    generateSanityCheck,
     getRefresher,
     MathTypes: {
       Fraction,

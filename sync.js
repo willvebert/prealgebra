@@ -103,7 +103,9 @@
       checkinDay: "Sunday",
       webhookUrl: "",
       familyToken: "",
-      mentorPinHash: syncPinHash(DEFAULT_PIN)
+      mentorPinHash: syncPinHash(DEFAULT_PIN),
+      nudgeMinutes: 35,
+      scratchpadOpen: { sisterA: false, sisterB: false }
     };
   }
 
@@ -153,6 +155,43 @@
   function saveMeta(meta) {
     getLS().setItem(META_KEY, JSON.stringify(meta));
     return meta;
+  }
+
+  const ALLOWED_NUDGE_MINUTES = [0, 30, 35, 40];
+
+  function getNudgeMinutes() {
+    const val = getMeta().nudgeMinutes;
+    return ALLOWED_NUDGE_MINUTES.includes(val) ? val : 35;
+  }
+
+  function setNudgeMinutes(mins) {
+    const num = Number(mins);
+    const val = ALLOWED_NUDGE_MINUTES.includes(num) ? num : 35;
+    const meta = getMeta();
+    meta.nudgeMinutes = val;
+    saveMeta(meta);
+    return val;
+  }
+
+  function getScratchpadOpen(profileId) {
+    const meta = getMeta();
+    const pid = profileId || meta.activeProfile || "sisterA";
+    const val = meta.scratchpadOpen;
+    if (typeof val === "boolean") return val;
+    if (val && typeof val === "object") return Boolean(val[pid]);
+    return false;
+  }
+
+  function setScratchpadOpen(isOpen, profileId) {
+    const meta = getMeta();
+    const pid = profileId || meta.activeProfile || "sisterA";
+    const next = typeof meta.scratchpadOpen === "object" && meta.scratchpadOpen !== null
+      ? Object.assign({ sisterA: false, sisterB: false }, meta.scratchpadOpen)
+      : { sisterA: Boolean(meta.scratchpadOpen), sisterB: Boolean(meta.scratchpadOpen) };
+    next[pid] = Boolean(isOpen);
+    meta.scratchpadOpen = next;
+    saveMeta(meta);
+    return next[pid];
   }
 
   function profileKey(profileId) {
@@ -448,6 +487,7 @@
         status: "unstarted",
         reps: 0,
         correct: 0,
+        guessedCorrect: 0,
         streak: 0,
         rollingWindow: [],
         bestSprint: 0,
@@ -490,6 +530,7 @@
         status: "unstarted",
         reps: 0,
         correct: 0,
+        guessedCorrect: 0,
         streak: 0,
         rollingWindow: [],
         bestSprint: 0,
@@ -498,14 +539,38 @@
         errors: {}
       };
     }
+    if (typeof prof.skills[skillId].guessedCorrect !== "number") {
+      prof.skills[skillId].guessedCorrect = 0;
+    }
     return prof.skills[skillId];
   }
 
-  function recordPracticeResult(skillId, isCorrect, misconceptionTag, guided = false) {
+  function recordPracticeResult(skillId, isCorrect, misconceptionTag, guided = false, options = {}) {
     const prof = getProfile();
     markActiveToday(prof);
     const st = ensureSkillState(prof, skillId);
+    const isGuessing = Boolean(options && options.guessing);
     st.reps += 1;
+
+    if (isCorrect && !guided && isGuessing) {
+      st.guessedCorrect = (st.guessedCorrect || 0) + 1;
+      if (st.status === "unstarted") {
+        st.status = "practicing";
+      }
+      saveProfile(prof);
+      const acc = st.rollingWindow.length ? st.rollingWindow.filter(Boolean).length / st.rollingWindow.length : 0;
+      if (st.reps % 5 === 0) {
+        enqueue({
+          eventType: "Practice",
+          subSkill: skillId,
+          reps: 5,
+          accuracy: Number(acc.toFixed(2)),
+          topMisconception: ""
+        });
+      }
+      return st;
+    }
+
     if (isCorrect && !guided) {
       st.correct += 1;
       st.streak += 1;
@@ -568,14 +633,189 @@
     });
   }
 
+  // =========================================================================
+  // 2B. MODULE B13: FINAL ALGEBRA I PORTFOLIO RECORD & 02b PLACEMENT RUBRIC
+  // =========================================================================
+
+  const FINAL_DOMAINS = [
+    { id: "A", name: "Number Sense & Rational Fluency", units: "Units 1–2", max: 6, core: true },
+    { id: "B", name: "Algebraic Structure", units: "Unit 3", max: 4, core: true },
+    { id: "C", name: "Equations, Inequalities & Proportions", units: "Units 4–6", max: 9, core: true },
+    { id: "D", name: "Exponents, Radicals & Linear Models", units: "Units 7–8", max: 7, core: true },
+    { id: "E", name: "Formula Geometry & Data", units: "Unit 9", max: 4, core: false }
+  ];
+
+  function normalizeDomainScores(domainsInput) {
+    const src = domainsInput && typeof domainsInput === "object" ? domainsInput : {};
+    const out = {};
+    FINAL_DOMAINS.forEach((d) => {
+      const raw = Number(src[d.id]);
+      const clamped = Number.isFinite(raw) ? Math.max(0, Math.min(d.max, Math.round(raw))) : 0;
+      out[d.id] = clamped;
+    });
+    return out;
+  }
+
+  function computeFinalPlacement(domainsInput) {
+    const scores = normalizeDomainScores(domainsInput);
+    let totalCorrect = 0;
+    const domainResults = FINAL_DOMAINS.map((d) => {
+      const score = scores[d.id];
+      totalCorrect += score;
+      const pct = d.max > 0 ? score / d.max : 0;
+      const pctRounded = Math.round(pct * 100);
+      let status = "Review";
+      if (pct >= 0.80) status = "Strong";
+      else if (pct >= 0.75) status = "Proficient";
+      return {
+        id: d.id,
+        name: d.name,
+        units: d.units,
+        max: d.max,
+        core: d.core,
+        score,
+        pct,
+        pctRounded,
+        status
+      };
+    });
+
+    const overallPct = totalCorrect / 30;
+    const overallPctRounded = Math.round(overallPct * 100);
+    const flaggedCore = domainResults.filter((d) => d.core && d.pct < 0.75);
+    const flaggedAll = domainResults.filter((d) => d.pct < 0.75);
+
+    let tier = "review";
+    let label = "Targeted Review & Retake";
+    let flaggedUnits = [];
+    let prescription = "";
+
+    if (overallPct >= 0.80 && flaggedCore.length === 0) {
+      tier = "ready";
+      label = "Algebra I Ready";
+      flaggedUnits = [];
+      prescription =
+        "Ready to begin Algebra I. Overall score meets the 80% benchmark (24/30+) and all Core Domains (A–D) are 75% or higher.";
+    } else if ((overallPct >= 0.70 && overallPct < 0.80) || (overallPct >= 0.80 && flaggedCore.length > 0)) {
+      tier = "conditional";
+      label = "Conditional Ready (Targeted Drill Prescription)";
+      const targetDomains = flaggedCore.length > 0
+        ? flaggedCore
+        : flaggedAll.length > 0
+          ? flaggedAll
+          : domainResults.filter((d) => d.pct < 0.80);
+      flaggedUnits = targetDomains.map((d) => d.units);
+      const unitSummary = targetDomains.map((d) => `${d.units} (Domain ${d.id}: ${d.name})`).join(", ");
+      prescription = flaggedUnits.length > 0
+        ? `Complete a 1-week targeted mobile drill sprint on ${unitSummary} before starting Algebra I.`
+        : "Complete a 1-week targeted mobile drill sprint on remaining review items before starting Algebra I.";
+    } else {
+      tier = "review";
+      label = "Targeted Review & Retake";
+      const targetDomains = flaggedAll.length > 0 ? flaggedAll : domainResults.filter((d) => d.pct < 0.80);
+      flaggedUnits = targetDomains.map((d) => d.units);
+      const unitSummary = targetDomains.map((d) => `${d.units} (Domain ${d.id})`).join(", ");
+      prescription = flaggedUnits.length > 0
+        ? `Review ${unitSummary} and administer parallel Form B before advancing to Algebra I.`
+        : "Review core domains and administer parallel Form B before advancing to Algebra I.";
+    }
+
+    return {
+      totalCorrect,
+      totalMax: 30,
+      overallPct,
+      overallPctRounded,
+      domains: domainResults,
+      tier,
+      label,
+      flaggedUnits,
+      prescription
+    };
+  }
+
+  function getPortfolioRecord(profileId) {
+    const meta = getMeta();
+    const pid = profileId || meta.activeProfile || "sisterA";
+    const prof = getProfile(pid);
+    const tests = prof.tests || {};
+    const saved = tests["FINAL-PORTFOLIO"];
+    const fallbackName = (meta.profiles && meta.profiles[pid] && meta.profiles[pid].name) || "Learner";
+
+    if (saved && typeof saved === "object") {
+      return {
+        form: saved.form === "B" ? "B" : "A",
+        date: saved.date || todayIso(),
+        studentFullName: typeof saved.studentFullName === "string" && saved.studentFullName.trim() ? saved.studentFullName : fallbackName,
+        domains: normalizeDomainScores(saved.domains),
+        mentorNote: typeof saved.mentorNote === "string" ? saved.mentorNote : "",
+        hasSavedRecord: true
+      };
+    }
+
+    const existingB = tests["FINAL-B"];
+    const existingA = tests["FINAL-A"];
+    const preferred = existingB || existingA;
+    const inferredForm = existingB ? "B" : "A";
+    return {
+      form: inferredForm,
+      date: (preferred && preferred.date) || todayIso(),
+      studentFullName: fallbackName,
+      domains: normalizeDomainScores(preferred && preferred.domains),
+      mentorNote: "",
+      hasSavedRecord: false
+    };
+  }
+
+  function savePortfolioRecord(profileId, record) {
+    const meta = getMeta();
+    const pid = profileId || meta.activeProfile || "sisterA";
+    const prof = getProfile(pid);
+    if (!prof.tests || typeof prof.tests !== "object") prof.tests = {};
+
+    const src = record && typeof record === "object" ? record : {};
+    const form = src.form === "B" ? "B" : "A";
+    const date = typeof src.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(src.date.trim())
+      ? src.date.trim()
+      : todayIso();
+    const fallbackName = (meta.profiles && meta.profiles[pid] && meta.profiles[pid].name) || "Learner";
+    const studentFullName = typeof src.studentFullName === "string" && src.studentFullName.trim()
+      ? src.studentFullName.trim()
+      : fallbackName;
+    const mentorNote = typeof src.mentorNote === "string" ? src.mentorNote.trim() : "";
+    const domains = normalizeDomainScores(src.domains);
+    const placement = computeFinalPlacement(domains);
+
+    const savedEntry = {
+      form,
+      date,
+      studentFullName,
+      domains,
+      mentorNote,
+      score: placement.totalCorrect,
+      total: 30,
+      updatedAt: new Date().toISOString()
+    };
+
+    prof.tests["FINAL-PORTFOLIO"] = savedEntry;
+    prof.tests[`FINAL-${form}`] = {
+      score: placement.totalCorrect,
+      total: 30,
+      date,
+      domains
+    };
+    saveProfile(prof);
+
+    return { record: savedEntry, placement };
+  }
+
   function getBaseUrl() {
     if (typeof window === "undefined" || !window.location) return "https://example.github.io/prealgebra/";
     const href = window.location.href.split("?")[0].split("#")[0];
     return href.replace(/\/(index|drill)\.html$/i, "/").replace(/\/?$/, "/");
   }
 
-  // Mode-preserving ?review= URL builder (05 Section 2D)
-  function buildReviewUrl({ skill, seed, mode, variant, userAns }) {
+  // Mode-preserving ?review= URL builder (05 Section 2D + B2 optional note)
+  function buildReviewUrl({ skill, seed, mode, variant, userAns, note }) {
     const params = new URLSearchParams();
     params.set("review", `${skill}:${seed}`);
     if (mode && mode !== "practice") params.set("m", mode);
@@ -584,7 +824,11 @@
     if (userAns !== undefined && userAns !== null && String(userAns).trim() !== "") {
       params.set("ans", String(userAns).trim());
     }
-    return `${getBaseUrl()}?${params.toString()}`;
+    const baseUrl = `${getBaseUrl()}?${params.toString()}`;
+    const cleanNote = String(note || "").trim();
+    if (!cleanNote) return baseUrl;
+    const candidate = `${baseUrl}&note=${encodeURIComponent(cleanNote.slice(0, 80))}`;
+    return candidate.length <= 290 ? candidate : baseUrl;
   }
 
   function parseReviewQuery(searchStr) {
@@ -600,21 +844,33 @@
       seed,
       mode: params.get("m") || "practice",
       variant: params.get("v") || undefined,
-      userAns: params.get("ans") || ""
+      userAns: params.get("ans") || "",
+      note: String(params.get("note") || "").trim().slice(0, 120)
     };
   }
 
-  function addPin({ skill, seed, mode = "practice", variant = "", userAns = "", context = "Practice Mode" }) {
+  function formatPinMisconception(context, note) {
+    const ctx = String(context || "Practice Mode").trim();
+    const cleanNote = String(note || "").trim();
+    if (!cleanNote) return ctx.slice(0, 80);
+    return `${ctx}: ${cleanNote}`.slice(0, 80);
+  }
+
+  function addPin({ skill, seed, mode = "practice", variant = "", userAns = "", context = "Practice Mode", note = "" }) {
     const prof = getProfile();
     markActiveToday(prof);
+    const cleanNote = String(note || "").trim().slice(0, 120);
+    const eventId = genEventId();
     const pin = {
-      id: "pin_" + Date.now().toString(36),
+      id: "pin_" + Date.now().toString(36) + "_" + Math.floor(Math.random() * 1000).toString(36),
       skill,
       seed,
       mode,
       variant,
       userAns: String(userAns || ""),
       context,
+      note: cleanNote,
+      _eventId: eventId,
       createdAt: new Date().toISOString(),
       resolved: false
     };
@@ -622,15 +878,62 @@
     if (prof.pins.length > 100) prof.pins = prof.pins.slice(0, 100);
     saveProfile(prof);
 
-    const reviewLink = buildReviewUrl({ skill, seed, mode, variant, userAns });
+    const reviewLink = buildReviewUrl({ skill, seed, mode, variant, userAns, note: cleanNote });
     enqueue({
+      eventId,
       eventType: "Pin",
       subSkill: skill,
       reps: 1,
       accuracy: "",
-      topMisconception: context,
+      topMisconception: formatPinMisconception(context, cleanNote),
       reviewLink
     });
+    return { pin, reviewLink };
+  }
+
+  function updatePinNote(pinId, note) {
+    const prof = getProfile();
+    const pin = prof.pins.find((p) => p && p.id === pinId);
+    if (!pin) return null;
+    const cleanNote = String(note || "").trim().slice(0, 120);
+    pin.note = cleanNote;
+    saveProfile(prof);
+
+    const reviewLink = buildReviewUrl({
+      skill: pin.skill,
+      seed: pin.seed,
+      mode: pin.mode,
+      variant: pin.variant,
+      userAns: pin.userAns,
+      note: cleanNote
+    });
+    const topMisconception = formatPinMisconception(pin.context, cleanNote);
+
+    const meta = getMeta();
+    if (meta.webhookUrl) {
+      const q = getQueue();
+      const idx = q.findIndex((item) => item && item.eventType === "Pin" && (
+        (pin._eventId && item.eventId === pin._eventId) ||
+        (item.subSkill === pin.skill && String(item.reviewLink || "").includes(`review=${encodeURIComponent(pin.skill + ":" + pin.seed)}`))
+      ));
+      if (idx >= 0) {
+        q[idx].topMisconception = topMisconception;
+        q[idx].reviewLink = reviewLink;
+        saveQueue(q);
+        if (typeof navigator !== "undefined" && navigator.onLine) {
+          flushQueue();
+        }
+      } else {
+        enqueue({
+          eventType: "Pin",
+          subSkill: pin.skill,
+          reps: 1,
+          accuracy: "",
+          topMisconception,
+          reviewLink
+        });
+      }
+    }
     return { pin, reviewLink };
   }
 
@@ -732,7 +1035,7 @@
     const prof = getProfile();
     const sisterName = meta.profiles[prof.profileId]?.name || prof.profileId;
     const payload = {
-      eventId: genEventId(),
+      eventId: partial.eventId || genEventId(),
       token: meta.familyToken || "",
       date: todayIso(),
       sister: sisterName,
@@ -789,6 +1092,284 @@
     }
     saveQueue(remaining);
     return sent;
+  }
+
+  // =========================================================================
+  // 4B. APPS SCRIPT V2: 2-WAY SILENT PULL & WEEKLY MENTOR NOTE (Modules C1 & C2)
+  // =========================================================================
+
+  const PULL_THROTTLE_MS = 5 * 60 * 1000;
+  const PULL_TIMEOUT_MS = 6000;
+  const pullInFlight = new Map();
+
+  function defaultSyncV2() {
+    return {
+      lastPullAt: 0,
+      lastPulledCode: "",
+      mentorNote: { id: "", text: "", dismissedId: "" }
+    };
+  }
+
+  function normalizeSyncV2(raw) {
+    const base = defaultSyncV2();
+    const src = raw && typeof raw === "object" ? raw : {};
+    const noteSrc = src.mentorNote && typeof src.mentorNote === "object" ? src.mentorNote : {};
+    return {
+      lastPullAt: Number.isFinite(Number(src.lastPullAt)) ? Number(src.lastPullAt) : 0,
+      lastPulledCode: typeof src.lastPulledCode === "string" ? src.lastPulledCode : "",
+      mentorNote: {
+        id: typeof noteSrc.id === "string" ? noteSrc.id : "",
+        text: typeof noteSrc.text === "string" ? noteSrc.text : "",
+        dismissedId: typeof noteSrc.dismissedId === "string" ? noteSrc.dismissedId : ""
+      }
+    };
+  }
+
+  function getSyncV2(profileId) {
+    const meta = getMeta();
+    const pid = profileId || meta.activeProfile || "sisterA";
+    const profMeta = meta.profiles && meta.profiles[pid];
+    return normalizeSyncV2(profMeta && profMeta.syncV2);
+  }
+
+  function getMentorNote(profileId) {
+    const sv2 = getSyncV2(profileId);
+    const note = sv2.mentorNote;
+    return {
+      id: note.id,
+      text: note.text,
+      dismissedId: note.dismissedId,
+      visible: Boolean(note.text && note.id && note.id !== note.dismissedId)
+    };
+  }
+
+  function dismissMentorNote(profileId) {
+    const meta = getMeta();
+    const pid = profileId || meta.activeProfile || "sisterA";
+    if (!meta.profiles || !meta.profiles[pid]) return getMentorNote(pid);
+    const sv2 = normalizeSyncV2(meta.profiles[pid].syncV2);
+    if (sv2.mentorNote.id) {
+      sv2.mentorNote.dismissedId = sv2.mentorNote.id;
+    }
+    meta.profiles[pid].syncV2 = sv2;
+    saveMeta(meta);
+    return getMentorNote(pid);
+  }
+
+  function shortNoteHash(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36);
+  }
+
+  function computeCurrentUnit(prof) {
+    const p = prof || getProfile();
+    const skillOrder = getSkillOrder();
+    const firstUnmastered = skillOrder.find((id) => !p.skills || !p.skills[id] || p.skills[id].status !== "mastered");
+    if (!firstUnmastered) return 9;
+    const skillDef = global.Engine && global.Engine.SKILLS && global.Engine.SKILLS[firstUnmastered];
+    if (skillDef && Number.isInteger(skillDef.unit)) return skillDef.unit;
+    const match = /^U(\d+)\./.exec(firstUnmastered);
+    return match ? Number(match[1]) : 0;
+  }
+
+  function snapshotProfileTotals(prof) {
+    const skillOrder = getSkillOrder();
+    let masteredCount = 0;
+    let totalReps = 0;
+    let sumLeitnerBox = 0;
+    let statusScore = 0;
+    for (const id of skillOrder) {
+      const st = prof && prof.skills ? prof.skills[id] : null;
+      if (!st) {
+        sumLeitnerBox += 1;
+        continue;
+      }
+      if (st.status === "mastered") masteredCount += 1;
+      totalReps += Number(st.reps) || 0;
+      sumLeitnerBox += Number(st.leitnerBox) || 1;
+      statusScore += STATUS_TO_INT[st.status] || 0;
+    }
+    return { masteredCount, totalReps, sumLeitnerBox, statusScore };
+  }
+
+  function applyRemotePayload(profileId, data) {
+    const meta = getMeta();
+    const profMeta = meta.profiles && meta.profiles[profileId];
+    if (!profMeta) {
+      return { ok: false, updated: false, noteChanged: false, skipped: false, reason: "missing_profile" };
+    }
+
+    const sv2 = normalizeSyncV2(profMeta.syncV2);
+    let prof = getProfile(profileId);
+    const pre = snapshotProfileTotals(prof);
+    const prevOnboardingDone = Boolean(prof.onboardingDone);
+
+    let updated = false;
+    const remoteCode = typeof data.latestSyncCode === "string" ? data.latestSyncCode.trim() : "";
+    const localCode = exportCode(profileId);
+
+    if (remoteCode && remoteCode.startsWith("PA2-") && remoteCode !== localCode) {
+      try {
+        importCode(remoteCode, "merge", profileId);
+        prof = getProfile(profileId);
+        const skillOrder = getSkillOrder();
+        const u0Skills = skillOrder.filter((id) => id.startsWith("U0."));
+        const u0Passed = u0Skills.length > 0 && u0Skills.every((id) => prof.skills[id] && prof.skills[id].status === "mastered");
+        const hasBeyondU0 = skillOrder.some(
+          (id) => !id.startsWith("U0.") && prof.skills[id] && prof.skills[id].status && prof.skills[id].status !== "unstarted"
+        );
+        if (pre.totalReps === 0) {
+          prof.onboardingDone = prevOnboardingDone || u0Passed || hasBeyondU0;
+          saveProfile(prof);
+        }
+        profMeta.currentUnit = computeCurrentUnit(prof);
+        const post = snapshotProfileTotals(prof);
+        updated =
+          post.masteredCount > pre.masteredCount ||
+          post.totalReps > pre.totalReps ||
+          post.sumLeitnerBox > pre.sumLeitnerBox ||
+          post.statusScore > pre.statusScore;
+      } catch (_) {
+        // Ignore malformed remote sync code without disrupting local state
+      }
+    }
+
+    const prevNote = sv2.mentorNote;
+    let nextNote = Object.assign({}, prevNote);
+    let noteChanged = false;
+
+    if (data.note && typeof data.note === "object" && typeof data.note.text === "string" && data.note.text.trim()) {
+      const cleanText = data.note.text.trim().slice(0, 280);
+      const cleanId =
+        (typeof data.note.id === "string" && data.note.id.trim().slice(0, 64)) ||
+        ("n_" + shortNoteHash(cleanText));
+      nextNote = {
+        id: cleanId,
+        text: cleanText,
+        dismissedId: prevNote.dismissedId || ""
+      };
+      noteChanged = nextNote.id !== prevNote.id || nextNote.text !== prevNote.text;
+    } else if (data.note === null) {
+      nextNote = {
+        id: "",
+        text: "",
+        dismissedId: prevNote.dismissedId || ""
+      };
+      noteChanged = Boolean(prevNote.id || prevNote.text);
+    }
+
+    profMeta.syncV2 = {
+      lastPullAt: Date.now(),
+      lastPulledCode: remoteCode || sv2.lastPulledCode || "",
+      mentorNote: nextNote
+    };
+    saveMeta(meta);
+
+    const remoteDevice = typeof data.latestDevice === "string" ? data.latestDevice.trim() : "";
+    if (
+      (updated || noteChanged) &&
+      typeof window !== "undefined" &&
+      typeof window.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"
+    ) {
+      window.dispatchEvent(
+        new CustomEvent("pa:remote-sync", {
+          detail: { profileId, updated, noteChanged, remoteDevice }
+        })
+      );
+    }
+
+    return { ok: true, updated, noteChanged, skipped: false, remoteDevice };
+  }
+
+  async function pullRemoteState(options = {}) {
+    const meta = getMeta();
+    const profileId = (options && options.profileId) || meta.activeProfile;
+    const profMeta = meta.profiles && meta.profiles[profileId];
+    const isOnline = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+
+    if (
+      !meta.webhookUrl ||
+      !meta.familyToken ||
+      !isOnline ||
+      !profMeta ||
+      !String(profMeta.name || "").trim() ||
+      typeof fetch !== "function"
+    ) {
+      return { ok: false, updated: false, noteChanged: false, skipped: true, reason: "offline_or_unconfigured" };
+    }
+
+    const sv2 = normalizeSyncV2(profMeta.syncV2);
+    if (!(options && options.force) && sv2.lastPullAt && Date.now() - sv2.lastPullAt < PULL_THROTTLE_MS) {
+      return { ok: true, updated: false, noteChanged: false, skipped: true, reason: "throttled" };
+    }
+
+    if (pullInFlight.has(profileId)) {
+      return pullInFlight.get(profileId);
+    }
+
+    const task = (async () => {
+      // Always flush outbound queue first so local offline reps post before pulling
+      try {
+        await flushQueue();
+      } catch (_) {
+        // continue safely
+      }
+
+      const params = new URLSearchParams({
+        action: "pull",
+        token: meta.familyToken,
+        sister: String(profMeta.name).trim()
+      });
+      if (options && options.nocache) params.set("nocache", "1");
+
+      const controller = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), PULL_TIMEOUT_MS) : null;
+
+      try {
+        const fetchOpts = {
+          method: "GET",
+          redirect: "follow",
+          cache: "no-store"
+        };
+        if (controller) fetchOpts.signal = controller.signal;
+
+        const res = await fetch(`${meta.webhookUrl}?${params.toString()}`, fetchOpts);
+        if (!res.ok) {
+          return { ok: false, updated: false, noteChanged: false, skipped: false, reason: "http_" + res.status };
+        }
+        const data = await res.json();
+        if (!data || !data.ok) {
+          return {
+            ok: false,
+            updated: false,
+            noteChanged: false,
+            skipped: false,
+            reason: (data && data.error) || "bad_payload"
+          };
+        }
+        return applyRemotePayload(profileId, data);
+      } catch (err) {
+        return {
+          ok: false,
+          updated: false,
+          noteChanged: false,
+          skipped: false,
+          reason: err && err.name === "AbortError" ? "timeout" : "network_error"
+        };
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
+    })().finally(() => {
+      pullInFlight.delete(profileId);
+    });
+
+    pullInFlight.set(profileId, task);
+    return task;
   }
 
   // =========================================================================
@@ -851,7 +1432,7 @@
 
   if (typeof window !== "undefined") {
     window.addEventListener("online", () => {
-      flushQueue();
+      flushQueue().then(() => pullRemoteState()).catch(() => {});
     });
   }
 
@@ -859,6 +1440,10 @@
     DEFAULT_PIN,
     getMeta,
     saveMeta,
+    getNudgeMinutes,
+    setNudgeMinutes,
+    getScratchpadOpen,
+    setScratchpadOpen,
     getProfile,
     saveProfile,
     setActiveProfile,
@@ -879,7 +1464,12 @@
     recordPracticeResult,
     recordLatency,
     recordTestScore,
+    FINAL_DOMAINS,
+    computeFinalPlacement,
+    getPortfolioRecord,
+    savePortfolioRecord,
     addPin,
+    updatePinNote,
     buildReviewUrl,
     parseReviewQuery,
     buildSetupLinks,
@@ -887,6 +1477,11 @@
     initFromQuery,
     enqueue,
     flushQueue,
+    getSyncV2,
+    getMentorNote,
+    dismissMentorNote,
+    computeCurrentUnit,
+    pullRemoteState,
     isMentorUnlocked,
     unlockMentor,
     lockMentor,

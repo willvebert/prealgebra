@@ -38,6 +38,10 @@
     </div>
 
     <div class="topbar-right">
+      <button id="btn-sync-now" class="btn btn-sm hidden" type="button" aria-label="Sync progress now">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+        <span>Sync Now</span>
+      </button>
       <button id="btn-ref-drawer" class="btn btn-sm" type="button" aria-label="Open Reference Card">
         <svg class="icon" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
         <span>Reference</span>
@@ -86,10 +90,20 @@
         <div id="sidebar-qr-frame" class="qr-frame"></div>
         <div class="muted" style="font-size:0.76rem; margin-top:0.35rem;">Scan once on phone for 5-min offline drills</div>
       </div>
+
+      <div class="sidebar-footer">
+        <button id="btn-print-roadmap" class="btn btn-sm sidebar-roadmap-btn" type="button">
+          <svg class="icon" viewBox="0 0 24 24"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+          <span>Print Wall Roadmap</span>
+        </button>
+      </div>
     </aside>
 
     <!-- Main Workspace -->
-    <main id="main-stage" class="main-stage"></main>
+    <div class="workspace-col">
+      <div id="session-nudge-slot" class="session-nudge-slot no-print" aria-live="polite"></div>
+      <main id="main-stage" class="main-stage"></main>
+    </div>
   </div>
 
   <!-- Slide-out Reference / Refresher Drawer -->
@@ -108,6 +122,10 @@
   </div>
   <div id="toast" class="toast hidden no-print" role="status" aria-live="polite"></div>
 
+  <!-- Isolated Print Sheets (B12 Landscape Roadmap / B13 Portrait Portfolio) -->
+  <section id="print-roadmap-sheet" class="print-roadmap-sheet" aria-hidden="true"></section>
+  <section id="print-portfolio-sheet" class="print-portfolio-sheet" aria-hidden="true"></section>
+
   <!-- Offline Local Scripts (Relative ./ paths for GitHub Pages) -->
   <script src="./assets/katex/katex.min.js"></script>
   <script src="./vendor/qr-svg.min.js"></script>
@@ -118,12 +136,13 @@
   <script src="./lessons-u3-u5.js"></script>
   <script src="./lessons-u6-u9.js"></script>
   <script src="./widgets.js"></script>
+  <script src="./optional-content.js"></script>
   <script>
     (function () {
       "use strict";
 
       const state = {
-        view: "today", // "today" | "unit" | "assess" | "mentor"
+        view: "today", // "today" | "warmup" | "unit" | "assess" | "mentor"
         activeUnit: 0,
         activeSkill: "U0.S1",
         unitTab: "lesson", // "lesson" | "practice"
@@ -131,15 +150,38 @@
         assessForm: "A",
         assessPrintMode: false,
         assessShowKey: false,
+        assessIsInteractiveFormA: false,
+        assessFormASubmitted: false,
+        assessWatchoutDismissedKey: null,
         activeLabInstance: null,
         practice: {
           problem: null,
           hintTier: 0,
           consecutiveMisses: 0,
           selectedMulti: new Set(),
-          startTime: 0
+          startTime: 0,
+          scratchpadLines: [],
+          scratchpadFeedback: null,
+          twinQueue: []
+        },
+        warmup: {
+          queue: [],
+          index: 0,
+          results: [],
+          answered: false,
+          selectedMulti: new Set(),
+          lastGrade: null
         }
       };
+
+      const sessionTimer = {
+        activeSeconds: 0,
+        lastActivityTs: Date.now(),
+        nudgePending: false,
+        nudgeVisible: false,
+        overrideMinutes: null
+      };
+      let modalDismissible = true;
 
       const mainEl = document.getElementById("main-stage");
       const sidebarEl = document.getElementById("sidebar");
@@ -268,6 +310,11 @@
         pill.className = "profile-pill profile-" + pid;
         document.getElementById("profile-pill-name").textContent = meta.profiles[pid].name;
 
+        const syncNowBtn = document.getElementById("btn-sync-now");
+        if (syncNowBtn) {
+          syncNowBtn.classList.toggle("hidden", !(meta.webhookUrl && meta.familyToken));
+        }
+
         // Disable Reference Card during any Assessment / Practice Check (05 Section 4)
         const inAssessment = state.view === "assess";
         refBtn.disabled = inAssessment;
@@ -330,10 +377,103 @@
       }
 
       // =====================================================================
+      // MODULE B1: ZERO-STATS LAUNCH SCREEN (Anti-Comparison Guardrail)
+      // =====================================================================
+
+      function showProfilePicker(options = {}) {
+        // Reads ONLY pa_meta_v1.profiles.{sisterA|sisterB}.name — never pa_profile_*
+        const meta = Sync.getMeta();
+        modalDismissible = Boolean(options.dismissible);
+        modalCard.innerHTML = "";
+        modalCard.className = "modal-card profile-picker-modal";
+        modalBackdrop.classList.add("profile-picker-backdrop");
+
+        const head = document.createElement("div");
+        head.className = "card-header";
+        head.style.marginBottom = "0.25rem";
+
+        const titleWrap = document.createElement("div");
+        const h1 = document.createElement("h1");
+        h1.textContent = "Who's studying today?";
+        h1.style.marginBottom = "0.2rem";
+        const sub = document.createElement("p");
+        sub.className = "muted";
+        sub.style.marginBottom = "0";
+        sub.textContent = "Choose your profile to start your session.";
+        titleWrap.append(h1, sub);
+        head.append(titleWrap);
+
+        if (modalDismissible) {
+          const closeBtn = document.createElement("button");
+          closeBtn.type = "button";
+          closeBtn.className = "btn btn-sm";
+          closeBtn.textContent = "Cancel";
+          closeBtn.addEventListener("click", closeModal);
+          head.append(closeBtn);
+        }
+        modalCard.append(head);
+
+        const grid = document.createElement("div");
+        grid.className = "profile-picker-grid";
+
+        ["sisterA", "sisterB"].forEach((pid, idx) => {
+          const rawName = (meta.profiles && meta.profiles[pid] && meta.profiles[pid].name) || "";
+          const name = rawName.trim() || `Learner ${idx + 1}`;
+          const isDefaultName = name === "Learner 1" || name === "Learner 2";
+          const initial = name.charAt(0).toUpperCase() || String(idx + 1);
+
+          const cardBtn = document.createElement("button");
+          cardBtn.type = "button";
+          cardBtn.className = `profile-picker-card profile-${pid}`;
+          cardBtn.setAttribute("data-profile-pick", pid);
+
+          const avatar = document.createElement("span");
+          avatar.className = "profile-picker-avatar";
+          avatar.setAttribute("aria-hidden", "true");
+          avatar.textContent = initial;
+
+          const nameEl = document.createElement("span");
+          nameEl.className = "profile-picker-name";
+          nameEl.textContent = name;
+
+          const cueEl = document.createElement("span");
+          cueEl.className = "profile-picker-cue";
+          cueEl.textContent = isDefaultName ? "Set Up Profile →" : "Start Session →";
+
+          cardBtn.append(avatar, nameEl, cueEl);
+          cardBtn.addEventListener("click", () => {
+            Sync.setActiveProfile(pid);
+            try { sessionStorage.setItem("pa_session_picked_v1", "1"); } catch (_) {}
+            state.practice.problem = null;
+            state.practice.scratchpadLines = [];
+            state.practice.scratchpadFeedback = null;
+            state.practice.twinQueue = [];
+            state.warmup.queue = [];
+            state.assessWatchoutDismissedKey = null;
+            resetSessionTimer();
+            closeModal();
+            renderApp();
+            const pickedProf = Sync.getProfile(pid);
+            const totalReps = Object.values(pickedProf.skills || {}).reduce((sum, st) => sum + (Number(st && st.reps) || 0), 0);
+            if (Sync.needsOnboarding()) {
+              showOnboardingModal();
+            }
+            scheduleBackgroundPull({ profileId: pid, force: totalReps === 0 });
+          });
+          grid.append(cardBtn);
+        });
+
+        modalCard.append(grid);
+        modalBackdrop.classList.remove("hidden");
+      }
+
+      // =====================================================================
       // ONBOARDING (Name Capture + 3-Card Self-Rescue + Unit 0 Skill Check)
       // =====================================================================
 
       function showOnboardingModal() {
+        modalDismissible = true;
+        modalCard.className = "modal-card";
         const meta = Sync.getMeta();
         modalCard.innerHTML = `
           <div style="margin-bottom:1rem;">
@@ -381,6 +521,7 @@
           Sync.completeOnboarding("sisterA");
           Sync.completeOnboarding("sisterB");
           closeModal();
+          Sync.pullRemoteState({ profileId: Sync.getMeta().activeProfile, force: true }).catch(() => {});
         };
 
         document.getElementById("ob-start-u0").addEventListener("click", () => {
@@ -389,6 +530,7 @@
           state.assessId = "U0";
           state.assessForm = "A";
           state.assessPrintMode = false;
+          state.assessWatchoutDismissedKey = null;
           renderApp();
         });
         document.getElementById("ob-skip-btn").addEventListener("click", () => {
@@ -430,6 +572,29 @@
           const pBox = document.createElement("div");
           pBox.className = "prompt-box";
           pBox.innerHTML = `<div>${prob.promptText}</div><div class="prompt-math" id="rev-prompt-math"></div>`;
+
+          let resolvedNote = String(reviewObj.note || "").trim();
+          if (!resolvedNote) {
+            const allLocalPins = [
+              ...(Sync.getProfile("sisterA").pins || []),
+              ...(Sync.getProfile("sisterB").pins || [])
+            ];
+            const matchedPin = allLocalPins.find(
+              (p) => p && p.skill === reviewObj.skill && Number(p.seed) === Number(reviewObj.seed) && String(p.note || "").trim() !== ""
+            );
+            if (matchedPin) resolvedNote = String(matchedPin.note).trim();
+          }
+          if (resolvedNote) {
+            const noteCallout = document.createElement("div");
+            noteCallout.className = "review-note-callout";
+            const noteLbl = document.createElement("strong");
+            noteLbl.textContent = "Note from sister: ";
+            const noteTxt = document.createElement("span");
+            noteTxt.textContent = resolvedNote;
+            noteCallout.append(noteLbl, noteTxt);
+            modalCard.append(noteCallout);
+          }
+
           modalCard.append(pBox);
           Widgets.renderMath(pBox.querySelector("#rev-prompt-math"), prob.promptLatex, true);
 
@@ -472,6 +637,7 @@
           twinBtn.addEventListener("click", () => {
             prob = Engine.generateTwin(prob);
             reviewObj.userAns = "";
+            reviewObj.note = "";
             showSteps = false;
             renderModal();
           });
@@ -507,8 +673,160 @@
 
       function closeModal() {
         modalBackdrop.classList.add("hidden");
+        modalBackdrop.classList.remove("profile-picker-backdrop");
         modalCard.innerHTML = "";
+        modalCard.className = "modal-card";
+        modalDismissible = true;
       }
+
+      // =====================================================================
+      // MODULE B5: GENTLE 35-MIN STOPPING NUDGE
+      // =====================================================================
+
+      function todayIsoLocal() {
+        const d = new Date();
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${y}-${m}-${day}`;
+      }
+
+      function nudgeSessionKey(profileId) {
+        return `pa_nudge_shown_${profileId}_${todayIsoLocal()}`;
+      }
+
+      function isNudgeDismissedToday(profileId) {
+        try {
+          return sessionStorage.getItem(nudgeSessionKey(profileId)) === "1";
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function isFormAActive() {
+        return state.view === "assess" && state.assessIsInteractiveFormA && !state.assessFormASubmitted;
+      }
+
+      function resetSessionTimer() {
+        sessionTimer.activeSeconds = 0;
+        sessionTimer.lastActivityTs = Date.now();
+        sessionTimer.nudgePending = false;
+        sessionTimer.nudgeVisible = false;
+        sessionTimer.overrideMinutes = null;
+        const slot = document.getElementById("session-nudge-slot");
+        if (slot) slot.innerHTML = "";
+      }
+
+      function dismissSessionNudge(goToday) {
+        const pid = Sync.getMeta().activeProfile;
+        try {
+          sessionStorage.setItem(nudgeSessionKey(pid), "1");
+        } catch (_) {}
+        sessionTimer.nudgeVisible = false;
+        sessionTimer.nudgePending = false;
+        sessionTimer.overrideMinutes = null;
+        renderSessionNudgeBanner();
+        if (goToday) {
+          state.view = "today";
+          renderApp();
+        }
+      }
+
+      function renderSessionNudgeBanner() {
+        const slot = document.getElementById("session-nudge-slot");
+        if (!slot) return;
+        if (!sessionTimer.nudgeVisible) {
+          slot.innerHTML = "";
+          return;
+        }
+        const mins = sessionTimer.overrideMinutes || Sync.getNudgeMinutes() || 35;
+        slot.innerHTML = "";
+
+        const banner = document.createElement("div");
+        banner.className = "session-nudge-banner no-print";
+        banner.setAttribute("role", "status");
+
+        const msg = document.createElement("div");
+        msg.className = "session-nudge-msg";
+        msg.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`;
+        const span = document.createElement("span");
+        span.textContent = `Solid ${mins}-minute session — finish this problem and call it a day.`;
+        msg.append(span);
+
+        const actions = document.createElement("div");
+        actions.className = "session-nudge-actions";
+
+        const wrapBtn = document.createElement("button");
+        wrapBtn.type = "button";
+        wrapBtn.className = "btn btn-sm btn-primary";
+        wrapBtn.id = "btn-nudge-wrap";
+        wrapBtn.textContent = "Wrapping Up";
+        wrapBtn.addEventListener("click", () => dismissSessionNudge(true));
+
+        const keepBtn = document.createElement("button");
+        keepBtn.type = "button";
+        keepBtn.className = "btn btn-sm";
+        keepBtn.id = "btn-nudge-keep";
+        keepBtn.textContent = "Keep Going";
+        keepBtn.addEventListener("click", () => dismissSessionNudge(false));
+
+        actions.append(wrapBtn, keepBtn);
+        banner.append(msg, actions);
+        slot.append(banner);
+      }
+
+      function checkSessionNudge() {
+        const configured = Sync.getNudgeMinutes();
+        const mins = sessionTimer.overrideMinutes || configured;
+        const pid = Sync.getMeta().activeProfile;
+        if (mins <= 0) return;
+        if (isNudgeDismissedToday(pid)) return;
+        if (sessionTimer.activeSeconds >= mins * 60 || sessionTimer.nudgePending) {
+          if (isFormAActive()) {
+            sessionTimer.nudgePending = true;
+            return;
+          }
+          sessionTimer.nudgePending = false;
+          sessionTimer.nudgeVisible = true;
+          renderSessionNudgeBanner();
+        }
+      }
+
+      const markSessionActivity = () => {
+        sessionTimer.lastActivityTs = Date.now();
+      };
+      document.addEventListener("pointerdown", markSessionActivity, { passive: true });
+      document.addEventListener("keydown", markSessionActivity, { passive: true });
+      let lastMoveMark = 0;
+      document.addEventListener("mousemove", () => {
+        const now = Date.now();
+        if (now - lastMoveMark > 5000) {
+          lastMoveMark = now;
+          sessionTimer.lastActivityTs = now;
+        }
+      }, { passive: true });
+
+      setInterval(() => {
+        if (document.hidden) return;
+        if (Date.now() - sessionTimer.lastActivityTs > 180000) return;
+        const mins = Sync.getNudgeMinutes();
+        if (mins <= 0) return;
+        const pid = Sync.getMeta().activeProfile;
+        if (isNudgeDismissedToday(pid)) return;
+        sessionTimer.activeSeconds += 15;
+        checkSessionNudge();
+      }, 15000);
+
+      window.__testTriggerNudge = function (customMinutes) {
+        const mins = Number(customMinutes) > 0 ? Number(customMinutes) : (Sync.getNudgeMinutes() || 35);
+        sessionTimer.overrideMinutes = mins;
+        sessionTimer.activeSeconds = mins * 60;
+        checkSessionNudge();
+        return {
+          deferred: sessionTimer.nudgePending,
+          visible: sessionTimer.nudgeVisible
+        };
+      };
 
       function closeDrawer() {
         drawerBackdrop.classList.add("hidden");
@@ -517,28 +835,167 @@
 
       function openReferenceDrawer() {
         if (state.view === "assess") return;
+        const phraseCards = (window.OptionalContent && Array.isArray(window.OptionalContent.PHRASE_CARDS))
+          ? window.OptionalContent.PHRASE_CARDS
+          : [];
+        let activeRefTab = "formulas";
+        let activePhraseFilter = "All";
+
         drawerPanel.innerHTML = `
           <div class="card-header">
             <h2>Reference Card</h2>
             <button id="drawer-close" class="btn btn-sm" type="button">Close</button>
           </div>
           <p class="muted" style="font-size:0.88rem;">Read-only study sheet (automatically hidden during Practice Checks and Tests).</p>
-          <div id="ref-sections"></div>
+          <div class="ref-tabs" role="tablist" aria-label="Reference sections">
+            <button id="ref-tab-formulas" class="ref-tab-btn active" type="button" role="tab" aria-selected="true">Formulas</button>
+            <button id="ref-tab-phrases" class="ref-tab-btn" type="button" role="tab" aria-selected="false">Tricky Phrases (${phraseCards.length})</button>
+          </div>
+          <div id="ref-drawer-body"></div>
         `;
-        const wrap = drawerPanel.querySelector("#ref-sections");
-        LessonsData.referenceCard.forEach((sec) => {
-          const block = document.createElement("div");
-          block.className = "prompt-box";
-          block.innerHTML = `<h3 style="margin-bottom:0.5rem;">${sec.title}</h3>`;
-          sec.items.forEach((it) => {
-            const row = document.createElement("div");
-            row.style.marginBottom = "0.55rem";
-            row.innerHTML = `<div class="muted" style="font-size:0.8rem; font-weight:600;">${it.label}</div><div class="ref-m"></div>`;
-            Widgets.renderMath(row.querySelector(".ref-m"), it.latex, false);
-            block.append(row);
+
+        const bodyEl = drawerPanel.querySelector("#ref-drawer-body");
+        const tabFormulas = drawerPanel.querySelector("#ref-tab-formulas");
+        const tabPhrases = drawerPanel.querySelector("#ref-tab-phrases");
+
+        function renderRefBody() {
+          bodyEl.innerHTML = "";
+          tabFormulas.classList.toggle("active", activeRefTab === "formulas");
+          tabFormulas.setAttribute("aria-selected", String(activeRefTab === "formulas"));
+          tabPhrases.classList.toggle("active", activeRefTab === "phrases");
+          tabPhrases.setAttribute("aria-selected", String(activeRefTab === "phrases"));
+
+          if (activeRefTab === "formulas") {
+            const wrap = document.createElement("div");
+            wrap.id = "ref-sections";
+            LessonsData.referenceCard.forEach((sec) => {
+              const block = document.createElement("div");
+              block.className = "prompt-box";
+              block.innerHTML = `<h3 style="margin-bottom:0.5rem;">${sec.title}</h3>`;
+              sec.items.forEach((it) => {
+                const row = document.createElement("div");
+                row.style.marginBottom = "0.55rem";
+                row.innerHTML = `<div class="muted" style="font-size:0.8rem; font-weight:600;">${it.label}</div><div class="ref-m"></div>`;
+                Widgets.renderMath(row.querySelector(".ref-m"), it.latex, false);
+                block.append(row);
+              });
+              wrap.append(block);
+            });
+            bodyEl.append(wrap);
+            return;
+          }
+
+          const filters = [
+            { id: "All", label: "All" },
+            { id: "Expressions", label: "Expressions (U3)" },
+            { id: "Equations", label: "Equations (U4)" },
+            { id: "Inequalities", label: "Inequalities (U5)" }
+          ];
+          const filterBar = document.createElement("div");
+          filterBar.className = "phrase-filter-bar";
+          filters.forEach((f) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "preset-pill" + (activePhraseFilter === f.id ? " active" : "");
+            btn.dataset.phraseFilter = f.id;
+            btn.textContent = f.label;
+            btn.addEventListener("click", () => {
+              activePhraseFilter = f.id;
+              renderRefBody();
+            });
+            filterBar.append(btn);
           });
-          wrap.append(block);
+          bodyEl.append(filterBar);
+
+          const filtered = activePhraseFilter === "All"
+            ? phraseCards
+            : phraseCards.filter((c) => c.category === activePhraseFilter);
+
+          if (!filtered.length) {
+            const empty = document.createElement("div");
+            empty.className = "phrase-empty-state";
+            empty.innerHTML = `
+              <p style="font-weight:600; margin-bottom:0.35rem;">No separate cards under Equations (U4)</p>
+              <p class="muted" style="font-size:0.86rem; margin-bottom:0.65rem;">Unit 4 equations reuse Unit 3 expression translations with an <strong>=</strong> verb ("is", "equals"). Check <strong>Expressions (U3)</strong> or <strong>Inequalities (U5)</strong> to spot the verb difference.</p>
+              <div style="display:flex; gap:0.4rem; justify-content:center; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm btn-primary" id="btn-phrase-to-expr">View Expressions (U3)</button>
+                <button type="button" class="btn btn-sm" id="btn-phrase-to-all">Show All 18</button>
+              </div>
+            `;
+            empty.querySelector("#btn-phrase-to-expr").addEventListener("click", () => {
+              activePhraseFilter = "Expressions";
+              renderRefBody();
+            });
+            empty.querySelector("#btn-phrase-to-all").addEventListener("click", () => {
+              activePhraseFilter = "All";
+              renderRefBody();
+            });
+            bodyEl.append(empty);
+            return;
+          }
+
+          const list = document.createElement("div");
+          list.className = "phrase-list";
+          filtered.forEach((c) => {
+            const card = document.createElement("div");
+            card.className = "phrase-card";
+            card.tabIndex = 0;
+            card.setAttribute("role", "button");
+            card.setAttribute("aria-pressed", "false");
+            card.dataset.phraseId = c.id;
+            card.innerHTML = `
+              <div class="phrase-card-front">
+                <div class="phrase-card-top">
+                  <span class="badge badge-indigo">U${c.unit} · ${c.category}</span>
+                  <span class="phrase-flip-hint">Tap or Enter to flip</span>
+                </div>
+                <div class="phrase-text"></div>
+              </div>
+              <div class="phrase-card-back">
+                <div class="phrase-answer-row">
+                  <span class="phrase-answer-badge">Translation</span>
+                  <span class="phrase-trans-math"></span>
+                </div>
+                <div class="phrase-trap-row">
+                  <span class="phrase-trap-label">Watch Out (Trap)</span>
+                  <span class="phrase-trap-math"></span>
+                </div>
+                <p class="phrase-rule"></p>
+              </div>
+            `;
+            card.querySelector(".phrase-text").textContent = c.phrase;
+            card.querySelector(".phrase-rule").textContent = c.rule;
+            Widgets.renderMath(card.querySelector(".phrase-trans-math"), c.translationLatex, false);
+            Widgets.renderMath(card.querySelector(".phrase-trap-math"), c.trapLatex, false);
+
+            const toggleFlip = () => {
+              const next = !card.classList.contains("flipped");
+              card.classList.toggle("flipped", next);
+              card.setAttribute("aria-pressed", String(next));
+              card.querySelector(".phrase-flip-hint").textContent = next ? "Flipped (tap to hide)" : "Tap or Enter to flip";
+            };
+            card.addEventListener("click", toggleFlip);
+            card.addEventListener("keydown", (ev) => {
+              if (ev.key === "Enter" || ev.key === " ") {
+                ev.preventDefault();
+                toggleFlip();
+              }
+            });
+            list.append(card);
+          });
+          bodyEl.append(list);
+        }
+
+        tabFormulas.addEventListener("click", () => {
+          activeRefTab = "formulas";
+          renderRefBody();
         });
+        tabPhrases.addEventListener("click", () => {
+          activeRefTab = "phrases";
+          renderRefBody();
+        });
+
+        renderRefBody();
         drawerPanel.querySelector("#drawer-close").addEventListener("click", closeDrawer);
         drawerBackdrop.classList.remove("hidden");
       }
@@ -615,6 +1072,65 @@
       // VIEW 1: TODAY'S SESSION (Adaptive Rolling Weekly Tracker)
       // =====================================================================
 
+      function renderMentorNoteBanner() {
+        const banner = document.getElementById("mentor-note-banner");
+        if (!banner) return;
+        if (state.view === "assess") {
+          banner.hidden = true;
+          banner.innerHTML = "";
+          return;
+        }
+        const note = Sync.getMentorNote();
+        if (!note || !note.visible) {
+          banner.hidden = true;
+          banner.innerHTML = "";
+          return;
+        }
+
+        banner.innerHTML = "";
+
+        const svgNS = "http://www.w3.org/2000/svg";
+        const icon = document.createElementNS(svgNS, "svg");
+        icon.setAttribute("class", "mentor-note-banner__icon");
+        icon.setAttribute("width", "18");
+        icon.setAttribute("height", "18");
+        icon.setAttribute("viewBox", "0 0 24 24");
+        icon.setAttribute("fill", "none");
+        icon.setAttribute("stroke", "currentColor");
+        icon.setAttribute("stroke-width", "1.75");
+        icon.setAttribute("stroke-linecap", "round");
+        icon.setAttribute("stroke-linejoin", "round");
+        icon.setAttribute("aria-hidden", "true");
+        const path = document.createElementNS(svgNS, "path");
+        path.setAttribute("d", "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z");
+        icon.appendChild(path);
+
+        const body = document.createElement("div");
+        body.className = "mentor-note-banner__body";
+
+        const label = document.createElement("div");
+        label.className = "mentor-note-banner__label";
+        label.textContent = "Note from your weekly check-in";
+
+        const textEl = document.createElement("p");
+        textEl.className = "mentor-note-banner__text";
+        textEl.textContent = note.text;
+
+        body.append(label, textEl);
+
+        const dismissBtn = document.createElement("button");
+        dismissBtn.type = "button";
+        dismissBtn.className = "mentor-note-banner__dismiss";
+        dismissBtn.textContent = "Got it";
+        dismissBtn.addEventListener("click", () => {
+          Sync.dismissMentorNote();
+          banner.hidden = true;
+        });
+
+        banner.append(icon, body, dismissBtn);
+        banner.hidden = false;
+      }
+
       function renderTodayView() {
         const meta = Sync.getMeta();
         const prof = Sync.getProfile();
@@ -631,6 +1147,7 @@
         const pips = Array.from({ length: 5 }, (_, i) => `<div class="consistency-pip ${i < active7 ? "filled" : ""}"></div>`).join("");
 
         mainEl.innerHTML = `
+          <aside id="mentor-note-banner" class="mentor-note-banner no-print" hidden aria-label="Weekly check-in note"></aside>
           <div class="card">
             <div class="card-header">
               <div>
@@ -693,9 +1210,16 @@
         `;
 
         document.getElementById("step-warmup").addEventListener("click", () => {
-          prof.dailySession.warmupDone = true;
-          Sync.saveProfile(prof);
-          state.view = "unit"; state.activeUnit = 0; state.activeSkill = "U0.S1"; state.unitTab = "lesson";
+          const queue = buildDailyWarmupQueue(prof);
+          state.warmup = {
+            queue,
+            index: 0,
+            results: [],
+            answered: false,
+            selectedMulti: new Set(),
+            lastGrade: null
+          };
+          state.view = "warmup";
           renderApp();
         });
         document.getElementById("step-concept").addEventListener("click", () => {
@@ -714,11 +1238,413 @@
           renderApp();
         });
         document.getElementById("btn-go-u0-check").addEventListener("click", () => {
-          state.view = "assess"; state.assessId = `U${nextUnit}`; state.assessForm = "A"; state.assessPrintMode = false;
+          state.view = "assess"; state.assessId = `U${nextUnit}`; state.assessForm = "A"; state.assessPrintMode = false; state.assessWatchoutDismissedKey = null;
           renderApp();
         });
         document.getElementById("btn-go-u1").addEventListener("click", () => {
           state.view = "unit"; state.activeUnit = nextUnit; state.activeSkill = nextSkill; state.unitTab = "lesson";
+          renderApp();
+        });
+        renderMentorNoteBanner();
+      }
+
+      // =====================================================================
+      // MODULE B6: CONFIDENCE-BUILDER Q1 IN THE DAILY WARM-UP
+      // =====================================================================
+
+      function getSkillRollingAccuracy(st) {
+        if (!st) return 0;
+        if (Array.isArray(st.rollingWindow) && st.rollingWindow.length > 0) {
+          return st.rollingWindow.filter(Boolean).length / st.rollingWindow.length;
+        }
+        if (st.reps > 0) {
+          return (st.correct || 0) / st.reps;
+        }
+        return 0;
+      }
+
+      function generateWarmupItem(skillId, seed, preferTier1Clean) {
+        if (preferTier1Clean) {
+          try {
+            const p = Engine.generate(skillId, { seed, mode: "practice", variant: "tier1_clean" });
+            if (p && p.promptLatex) return p;
+          } catch (_) {}
+        }
+        return Engine.generate(skillId, { seed, mode: "practice" });
+      }
+
+      function buildDailyWarmupQueue(profile) {
+        const prof = profile || Sync.getProfile();
+        const skillsMap = prof.skills || {};
+        const pid = prof.profileId || "sisterA";
+        const todayISO = todayIsoLocal();
+
+        // Slot 1: Confidence Builder — Guaranteed Win
+        const rngQ1 = Engine.createRng(pid + ":" + todayISO + ":q1");
+        const masteredQualifying = Engine.SKILL_ORDER.filter((sid) => {
+          const st = skillsMap[sid];
+          if (!st || st.status !== "mastered") return false;
+          return getSkillRollingAccuracy(st) >= 0.90 || (st.leitnerBox || 1) >= 3;
+        });
+
+        let q1Skill;
+        if (masteredQualifying.length > 0) {
+          // Prefer skills from the most recently mastered (highest) unit
+          const highestUnit = Math.max(...masteredQualifying.map((sid) => Engine.SKILLS[sid].unit));
+          const recentUnitSkills = masteredQualifying.filter((sid) => Engine.SKILLS[sid].unit === highestUnit);
+          q1Skill = rngQ1.pick(recentUnitSkills);
+        } else {
+          // Early-week fallback (0 mastered skills yet)
+          const earlyFallback = Engine.SKILL_ORDER.filter((sid) => {
+            const st = skillsMap[sid];
+            return st && (st.correct || 0) >= 2 && getSkillRollingAccuracy(st) >= 0.75;
+          });
+          if (earlyFallback.length > 0) {
+            q1Skill = rngQ1.pick(earlyFallback);
+          } else {
+            // Day 1 with zero history: clean U0.S1 or U1.S1 entry-tier item
+            q1Skill = rngQ1.pick(["U0.S1", "U1.S1"]);
+          }
+        }
+
+        const q1Seed = Math.floor(rngQ1.next() * 900000) + 1000;
+        const q1Prob = generateWarmupItem(q1Skill, q1Seed, true);
+
+        // Slots 2-5: Targeted Spiral Review (Leitner due, recent errors, current-unit prereqs)
+        const rngRest = Engine.createRng(pid + ":" + todayISO + ":q2_5");
+        const nowMs = Date.now();
+        const started = Engine.SKILL_ORDER.filter((sid) => {
+          const st = skillsMap[sid];
+          return st && st.reps > 0;
+        });
+
+        const dueLeitner = started
+          .filter((sid) => {
+            const st = skillsMap[sid];
+            return (st.leitnerBox || 1) <= 2 || !st.nextDue || st.nextDue <= nowMs;
+          })
+          .sort((a, b) => (skillsMap[a].leitnerBox || 1) - (skillsMap[b].leitnerBox || 1));
+
+        const errorTagged = started
+          .filter((sid) => {
+            const errs = skillsMap[sid].errors;
+            return errs && Object.keys(errs).length > 0;
+          })
+          .sort((a, b) => {
+            const sumA = Object.values(skillsMap[a].errors).reduce((s, n) => s + n, 0);
+            const sumB = Object.values(skillsMap[b].errors).reduce((s, n) => s + n, 0);
+            return sumB - sumA;
+          });
+
+        const nextSkill = Engine.SKILL_ORDER.find((id) => skillsMap[id]?.status !== "mastered") || "U9.S5";
+        const refData = Engine.getRefresher(nextSkill);
+        const prereqSkills = (refData && Array.isArray(refData.prereqs)) ? refData.prereqs.map((p) => p.skillId) : [];
+        const currentUnitSkills = Engine.SKILL_ORDER.filter((sid) => Engine.SKILLS[sid].unit === Engine.SKILLS[nextSkill].unit);
+        const defaultPool = ["U0.S1", "U0.S2", "U0.S3", "U0.S4", "U1.S1", "U1.S2", "U1.S3"];
+
+        const orderedCandidates = [];
+        const addCandidate = (sid) => {
+          if (sid && Engine.SKILLS[sid] && !orderedCandidates.includes(sid)) {
+            orderedCandidates.push(sid);
+          }
+        };
+        dueLeitner.forEach(addCandidate);
+        errorTagged.forEach(addCandidate);
+        prereqSkills.forEach(addCandidate);
+        currentUnitSkills.forEach(addCandidate);
+        defaultPool.forEach(addCandidate);
+        Engine.SKILL_ORDER.forEach(addCandidate);
+
+        // Prefer non-Q1 skills first for variety
+        const spiralCandidates = orderedCandidates.filter((sid) => sid !== q1Skill);
+        if (spiralCandidates.length < 4) spiralCandidates.push(q1Skill);
+
+        const queue = [q1Prob];
+        const seenPrompts = new Set([q1Prob.promptLatex]);
+
+        for (let slot = 0; slot < 4; slot++) {
+          const targetSkill = spiralCandidates[slot % spiralCandidates.length];
+          let chosen = null;
+          for (let attempt = 0; attempt < 24; attempt++) {
+            const sSeed = Math.floor(rngRest.next() * 900000) + 1000;
+            const candidateProb = generateWarmupItem(targetSkill, sSeed, false);
+            if (!seenPrompts.has(candidateProb.promptLatex)) {
+              chosen = candidateProb;
+              break;
+            }
+          }
+          if (!chosen) {
+            const fallbackSeed = Math.floor(rngRest.next() * 900000) + 1000;
+            chosen = generateWarmupItem(targetSkill, fallbackSeed, false);
+          }
+          seenPrompts.add(chosen.promptLatex);
+          queue.push(chosen);
+        }
+
+        return queue;
+      }
+
+      window.__buildDailyWarmupQueue = buildDailyWarmupQueue;
+
+      function renderWarmupView() {
+        const prof = Sync.getProfile();
+        if (!state.warmup.queue || state.warmup.queue.length !== 5) {
+          state.warmup.queue = buildDailyWarmupQueue(prof);
+          state.warmup.index = 0;
+          state.warmup.results = [];
+          state.warmup.answered = false;
+          state.warmup.selectedMulti = new Set();
+          state.warmup.lastGrade = null;
+        }
+
+        const total = state.warmup.queue.length;
+        const idx = state.warmup.index;
+
+        if (idx >= total) {
+          const correctCount = state.warmup.results.filter(Boolean).length;
+          const nextSkill = Engine.SKILL_ORDER.find((id) => prof.skills[id]?.status !== "mastered") || "U9.S5";
+          const nextUnit = Engine.SKILLS[nextSkill].unit;
+          mainEl.innerHTML = `
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <span class="badge badge-teal">Warm-Up Complete</span>
+                  <h1 style="margin-top:0.35rem;">5-Min Warm-Up Finished</h1>
+                </div>
+                <span class="badge badge-indigo tabular">${correctCount} / ${total}</span>
+              </div>
+              <p class="prose muted">Nice start to your session. Your daily warm-up step is checked off.</p>
+              <div style="display:flex; gap:0.65rem; flex-wrap:wrap; margin-top:1rem;">
+                <button id="wu-to-lesson" class="btn btn-primary" type="button">Continue to Today's Lesson (${nextSkill})</button>
+                <button id="wu-to-today" class="btn" type="button">Back to Today's Session</button>
+              </div>
+            </div>
+          `;
+          document.getElementById("wu-to-lesson").addEventListener("click", () => {
+            state.view = "unit";
+            state.activeUnit = nextUnit;
+            state.activeSkill = nextSkill;
+            state.unitTab = "lesson";
+            renderApp();
+          });
+          document.getElementById("wu-to-today").addEventListener("click", () => {
+            state.view = "today";
+            renderApp();
+          });
+          return;
+        }
+
+        const prob = state.warmup.queue[idx];
+        // Neutral "Warm-Up X of 5" badge only — zero stigmatizing labels
+        mainEl.innerHTML = `
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <span class="badge badge-teal">Warm-Up ${idx + 1} of ${total}</span>
+                <span class="badge badge-indigo">${prob.skill}</span>
+              </div>
+              <div style="display:flex; gap:0.4rem;">
+                <button id="wu-pin" class="btn btn-sm btn-ghost" type="button">Pin for Check-In</button>
+                <button id="wu-back-today" class="btn btn-sm" type="button">Back to Today</button>
+              </div>
+            </div>
+
+            <div class="prompt-box">
+              <div id="wu-prompt-text"></div>
+              <div id="wu-prompt-math" class="prompt-math"></div>
+              ${prob.svgData ? `<div style="margin-top:0.5rem;">${Widgets.renderProblemSvg(prob.svgData)}</div>` : ""}
+            </div>
+
+            <div id="wu-input-area"></div>
+            <div id="wu-calc-area"></div>
+            <div id="wu-feedback"></div>
+          </div>
+        `;
+
+        renderRichText(document.getElementById("wu-prompt-text"), prob.promptText);
+        Widgets.renderMath(document.getElementById("wu-prompt-math"), prob.promptLatex, true);
+        if (prob.allowCalculator) {
+          mountMiniCalculator(document.getElementById("wu-calc-area"));
+        }
+
+        const inputArea = document.getElementById("wu-input-area");
+        const fbEl = document.getElementById("wu-feedback");
+        let inputEl = null;
+        let selectedChoiceId = null;
+
+        function getWarmupAnswer() {
+          if (prob.inputType === "choice4") return selectedChoiceId || "";
+          if (prob.inputType === "multi_select") {
+            return state.warmup.selectedMulti.size
+              ? Array.from(state.warmup.selectedMulti).sort((a, b) => a - b).join(", ")
+              : "none";
+          }
+          return inputEl ? inputEl.value : "";
+        }
+
+        function renderWarmupFeedback(g) {
+          const ok = g.status === "correct";
+          fbEl.innerHTML = "";
+          const box = document.createElement("div");
+          box.className = "feedback feedback-" + g.status;
+          const strong = document.createElement("strong");
+          if (ok) {
+            strong.textContent = g.feedback || "Correct!";
+            box.append(strong);
+          } else {
+            strong.textContent = g.status === "needs_simplify" ? "Almost — " : "Not quite — ";
+            const msg = document.createElement("span");
+            msg.textContent = g.feedback || "";
+            box.append(strong, msg);
+          }
+          if (!ok && prob.answer && prob.answer.latex) {
+            const expWrap = document.createElement("div");
+            expWrap.style.marginTop = "0.35rem";
+            expWrap.innerHTML = "<strong>Answer:</strong> <span class=\"wu-exp-m\"></span>";
+            Widgets.renderMath(expWrap.querySelector(".wu-exp-m"), prob.answer.latex, false);
+            box.append(expWrap);
+          }
+          fbEl.append(box);
+
+          const nextRow = document.createElement("div");
+          nextRow.style.marginTop = "0.75rem";
+          const nextBtn = document.createElement("button");
+          nextBtn.type = "button";
+          nextBtn.id = "wu-next-btn";
+          nextBtn.className = "btn btn-primary";
+          nextBtn.textContent = idx + 1 < total ? "Next Warm-Up Question →" : "Finish Warm-Up →";
+          nextBtn.addEventListener("click", () => {
+            if (idx + 1 >= total) {
+              const latest = Sync.getProfile();
+              latest.dailySession.warmupDone = true;
+              Sync.saveProfile(latest);
+            }
+            state.warmup.index += 1;
+            state.warmup.answered = false;
+            state.warmup.selectedMulti = new Set();
+            state.warmup.lastGrade = null;
+            renderApp();
+          });
+          nextRow.append(nextBtn);
+          fbEl.append(nextRow);
+        }
+
+        function submitWarmup() {
+          if (state.warmup.answered) return;
+          const raw = getWarmupAnswer();
+          if (!String(raw).trim()) return;
+          const g = Engine.grade(prob, raw);
+          const ok = g.status === "correct";
+          Sync.recordPracticeResult(prob.skill, ok, g.misconceptionTag, false);
+          state.warmup.answered = true;
+          state.warmup.lastGrade = g;
+          state.warmup.results[idx] = ok;
+          renderWarmupFeedback(g);
+        }
+
+        if (prob.inputType === "choice4" && Array.isArray(prob.choices)) {
+          const cg = document.createElement("div");
+          cg.className = "choice-grid";
+          prob.choices.forEach((c) => {
+            const tile = document.createElement("button");
+            tile.type = "button";
+            tile.className = "choice-tile";
+            tile.innerHTML = `<span class="badge">${c.id}</span><span class="ch-m"></span>`;
+            Widgets.renderMath(tile.querySelector(".ch-m"), c.latex, false);
+            tile.addEventListener("click", () => {
+              if (state.warmup.answered) return;
+              selectedChoiceId = c.id;
+              cg.querySelectorAll(".choice-tile").forEach((t) => t.classList.remove("selected"));
+              tile.classList.add("selected");
+              submitWarmup();
+            });
+            cg.append(tile);
+          });
+          inputArea.append(cg);
+        } else if (prob.inputType === "multi_select") {
+          const row = document.createElement("div");
+          row.className = "multi-select-row";
+          [2, 3, 5, 9, 10].forEach((d) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "divisor-chip" + (state.warmup.selectedMulti.has(d) ? " active" : "");
+            b.textContent = String(d);
+            b.addEventListener("click", () => {
+              if (state.warmup.answered) return;
+              if (state.warmup.selectedMulti.has(d)) state.warmup.selectedMulti.delete(d);
+              else state.warmup.selectedMulti.add(d);
+              b.classList.toggle("active", state.warmup.selectedMulti.has(d));
+            });
+            row.append(b);
+          });
+          inputArea.append(row);
+        } else {
+          const preview = document.createElement("div");
+          preview.className = "preview-strip";
+          preview.innerHTML = `<span class="preview-label">Live Math Preview</span><span id="wu-preview-math" class="muted">Type your answer below</span>`;
+          inputArea.append(preview);
+
+          const row = document.createElement("div");
+          row.className = "answer-row";
+          inputEl = document.createElement("input");
+          inputEl.type = "text";
+          inputEl.className = "input";
+          inputEl.placeholder = "Enter exact answer...";
+          inputEl.setAttribute("aria-label", "Warm-Up answer input");
+          inputEl.addEventListener("input", () => {
+            const target = document.getElementById("wu-preview-math");
+            const val = inputEl.value;
+            if (!val.trim()) {
+              target.className = "muted";
+              target.textContent = "Type your answer below";
+              return;
+            }
+            const tex = Widgets.rawInputToLatex(val);
+            if (tex === null) {
+              target.className = "muted";
+              target.textContent = val;
+            } else {
+              target.className = "";
+              Widgets.renderMath(target, tex, false);
+            }
+          });
+          inputEl.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") submitWarmup();
+          });
+          row.append(inputEl);
+          inputArea.append(row);
+        }
+
+        if (prob.inputType !== "choice4") {
+          const ctrl = document.createElement("div");
+          ctrl.style.marginTop = "0.75rem";
+          const checkBtn = document.createElement("button");
+          checkBtn.type = "button";
+          checkBtn.id = "wu-submit";
+          checkBtn.className = "btn btn-primary";
+          checkBtn.textContent = "Check Answer";
+          checkBtn.addEventListener("click", submitWarmup);
+          ctrl.append(checkBtn);
+          inputArea.append(ctrl);
+        }
+
+        if (state.warmup.answered && state.warmup.lastGrade) {
+          renderWarmupFeedback(state.warmup.lastGrade);
+        }
+
+        document.getElementById("wu-pin").addEventListener("click", (ev) => {
+          handlePin({
+            skill: prob.skill,
+            seed: prob.seed,
+            mode: "practice",
+            variant: prob.variant === "standard" ? "" : prob.variant,
+            userAns: getWarmupAnswer(),
+            context: "Daily Warm-Up"
+          }, ev.currentTarget);
+        });
+
+        document.getElementById("wu-back-today").addEventListener("click", () => {
+          state.view = "today";
           renderApp();
         });
       }
@@ -726,6 +1652,284 @@
       // =====================================================================
       // VIEW 2: UNIT LESSONS, SVG LABS & MASTERY PRACTICE (Units 0–1)
       // =====================================================================
+
+      // =====================================================================
+      // OPTIONAL CONTENT PACK HELPERS (Modules 2 & 3)
+      // =====================================================================
+
+      function renderAlg1PeekCard(container, unitNum) {
+        if (!container || !window.OptionalContent || !Array.isArray(window.OptionalContent.ALG1_PEEK_CARDS)) return;
+        const cardData = window.OptionalContent.ALG1_PEEK_CARDS.find((c) => c.unit === Number(unitNum));
+        if (!cardData) return;
+
+        const el = document.createElement("div");
+        el.className = "alg1-peek-card";
+        el.dataset.alg1Unit = String(cardData.unit);
+        el.innerHTML = `
+          <div class="alg1-peek-header">
+            <span class="badge badge-indigo">Where You'll Use This in Algebra I</span>
+            <strong style="font-size:0.95rem;">${cardData.alg1Topic}</strong>
+          </div>
+          <div class="alg1-peek-move"><strong>Your Prealgebra Move:</strong> <span class="alg1-move-text"></span></div>
+          <div class="alg1-peek-math"></div>
+          <div class="alg1-peek-caption"></div>
+          <p class="alg1-peek-why"></p>
+        `;
+        el.querySelector(".alg1-move-text").textContent = cardData.prealgebraMove;
+        el.querySelector(".alg1-peek-caption").textContent = cardData.caption;
+        el.querySelector(".alg1-peek-why").textContent = cardData.whyItPaysOff;
+        Widgets.renderMath(el.querySelector(".alg1-peek-math"), cardData.problemLatex, true);
+        container.append(el);
+      }
+
+      function openFakeQuizModal(unitNum) {
+        const quiz = window.OptionalContent && window.OptionalContent.FAKE_QUIZZES && window.OptionalContent.FAKE_QUIZZES[unitNum];
+        if (!quiz || !Array.isArray(quiz.items)) {
+          showToast("No Fake Quiz available for this unit.");
+          return;
+        }
+
+        modalDismissible = true;
+        modalBackdrop.classList.remove("profile-picker-backdrop");
+        modalCard.className = "modal-card fq-modal";
+
+        const selections = quiz.items.map(() => ({
+          verdict: null,
+          pickedLine: null,
+          fixPicked: null
+        }));
+        let graded = false;
+
+        function deterministicFixOrder(item) {
+          let sum = 0;
+          for (let i = 0; i < item.id.length; i++) sum += item.id.charCodeAt(i);
+          const correctChoice = item.fixChoiceCorrect
+            ? { key: "correct", text: item.fixChoiceCorrect }
+            : { key: "arith", text: "Sign or arithmetic slip on this line" };
+          const distractorChoice = item.fixChoiceDistractor
+            ? { key: "distractor", text: item.fixChoiceDistractor }
+            : { key: "rule", text: "Wrong rule or property applied on this line" };
+          return sum % 2 === 0 ? [correctChoice, distractorChoice] : [distractorChoice, correctChoice];
+        }
+
+        function renderFqModal() {
+          modalCard.innerHTML = "";
+          const hdr = document.createElement("div");
+          hdr.className = "card-header";
+          hdr.innerHTML = `
+            <div>
+              <span class="badge badge-indigo">Warm-Up Challenge · No Score Penalty</span>
+              <h2 style="margin-top:0.35rem;">Grade ${quiz.studentName}'s 4-Problem Quiz</h2>
+              <p class="muted" style="margin-bottom:0; font-size:0.88rem;">${quiz.unitTitle} — 2 problems are right (even if one looks surprising) and 2 have a real trap.</p>
+            </div>
+          `;
+          const closeBtn = document.createElement("button");
+          closeBtn.type = "button";
+          closeBtn.className = "btn btn-sm";
+          closeBtn.textContent = "Close";
+          closeBtn.addEventListener("click", closeModal);
+          hdr.append(closeBtn);
+          modalCard.append(hdr);
+
+          if (graded) {
+            let accurateCount = 0;
+            quiz.items.forEach((it, idx) => {
+              const sel = selections[idx];
+              if (it.isCorrectWork) {
+                if (sel.verdict === "right") accurateCount++;
+              } else {
+                const lineOk = sel.pickedLine !== null && it.workLines[sel.pickedLine] && it.workLines[sel.pickedLine].isError;
+                if (sel.verdict === "mistake" && lineOk && sel.fixPicked === "correct") accurateCount++;
+              }
+            });
+            const sumBar = document.createElement("div");
+            sumBar.className = "fq-summary-bar";
+            sumBar.innerHTML = `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                <strong>Grading Score: ${accurateCount} / ${quiz.items.length} spotted accurately</strong>
+                <span class="badge ${accurateCount >= 3 ? "badge-teal" : "badge-amber"}">Metacognitive Check · Mastery Stats Unchanged</span>
+              </div>
+            `;
+            modalCard.append(sumBar);
+          }
+
+          quiz.items.forEach((item, idx) => {
+            const sel = selections[idx];
+            const card = document.createElement("div");
+            card.className = "fq-item";
+            card.dataset.fqId = item.id;
+
+            const head = document.createElement("div");
+            head.className = "fq-item-head";
+            head.innerHTML = `<div><strong>Problem ${idx + 1}</strong> <span class="badge">${item.skill}</span></div>`;
+            const promptP = document.createElement("div");
+            promptP.style.fontSize = "0.94rem";
+            promptP.style.marginBottom = "0.4rem";
+            promptP.textContent = item.promptText;
+
+            const promptMath = document.createElement("div");
+            promptMath.className = "fq-prompt-math";
+            Widgets.renderMath(promptMath, item.promptLatex, false);
+
+            const workWrap = document.createElement("div");
+            workWrap.className = "fq-work-lines";
+            item.workLines.forEach((wl, lIdx) => {
+              const lineEl = document.createElement("button");
+              lineEl.type = "button";
+              const canPickLine = !graded && sel.verdict === "mistake";
+              lineEl.className = "fq-work-line"
+                + (canPickLine ? " selectable" : "")
+                + (sel.pickedLine === lIdx ? " selected" : "")
+                + (graded && wl.isError ? " is-error-reveal" : "");
+              lineEl.disabled = !canPickLine;
+              lineEl.innerHTML = `<span class="badge" style="flex:0 0 auto;">Line ${lIdx + 1}</span><span class="fq-line-m"></span>`;
+              Widgets.renderMath(lineEl.querySelector(".fq-line-m"), wl.latex, false);
+              if (canPickLine) {
+                lineEl.addEventListener("click", () => {
+                  sel.pickedLine = lIdx;
+                  renderFqModal();
+                });
+              }
+              workWrap.append(lineEl);
+            });
+
+            const verdictRow = document.createElement("div");
+            verdictRow.className = "fq-verdict-row";
+            const btnRight = document.createElement("button");
+            btnRight.type = "button";
+            btnRight.className = "btn btn-sm fq-btn-right" + (sel.verdict === "right" ? " active" : "");
+            btnRight.textContent = "Looks Right ✓";
+            btnRight.disabled = graded;
+            btnRight.addEventListener("click", () => {
+              sel.verdict = "right";
+              sel.pickedLine = null;
+              sel.fixPicked = null;
+              renderFqModal();
+            });
+
+            const btnWrong = document.createElement("button");
+            btnWrong.type = "button";
+            btnWrong.className = "btn btn-sm fq-btn-wrong" + (sel.verdict === "mistake" ? " active" : "");
+            btnWrong.textContent = "Has a Mistake ✕";
+            btnWrong.disabled = graded;
+            btnWrong.addEventListener("click", () => {
+              sel.verdict = "mistake";
+              renderFqModal();
+            });
+            verdictRow.append(btnRight, btnWrong);
+
+            card.append(head, promptP, promptMath, workWrap, verdictRow);
+
+            if (!graded && sel.verdict === "mistake") {
+              const stepHint = document.createElement("div");
+              stepHint.className = "muted";
+              stepHint.style.fontSize = "0.84rem";
+              stepHint.textContent = sel.pickedLine === null
+                ? "Tap the broken line of Sam's work above."
+                : `Selected Line ${sel.pickedLine + 1}. Choose the better fix:`;
+              card.append(stepHint);
+
+              if (sel.pickedLine !== null) {
+                const fixGroup = document.createElement("div");
+                fixGroup.className = "fq-fix-group";
+                deterministicFixOrder(item).forEach((ch) => {
+                  const fBtn = document.createElement("button");
+                  fBtn.type = "button";
+                  fBtn.className = "fq-fix-btn" + (sel.fixPicked === ch.key ? " active" : "");
+                  fBtn.textContent = ch.text;
+                  fBtn.addEventListener("click", () => {
+                    sel.fixPicked = ch.key;
+                    renderFqModal();
+                  });
+                  fixGroup.append(fBtn);
+                });
+                card.append(fixGroup);
+              }
+            }
+
+            if (graded) {
+              const fb = document.createElement("div");
+              if (item.isCorrectWork) {
+                const ok = sel.verdict === "right";
+                fb.className = "feedback " + (ok ? "feedback-correct" : "feedback-incorrect");
+                fb.textContent = ok
+                  ? `Accurate call! ${item.correctNote}`
+                  : `Actually, Sam's work is completely right! ${item.correctNote}`;
+              } else {
+                const lineOk = sel.pickedLine !== null && item.workLines[sel.pickedLine] && item.workLines[sel.pickedLine].isError;
+                const fullOk = sel.verdict === "mistake" && lineOk && sel.fixPicked === "correct";
+                const partial = sel.verdict === "mistake" && !fullOk;
+                fb.className = "feedback " + (fullOk ? "feedback-correct" : "feedback-incorrect");
+                const prefix = fullOk
+                  ? "Nice catch! "
+                  : partial
+                    ? "You spotted that Sam made a mistake — check the exact broken line and fix: "
+                    : "There IS a mistake here! ";
+                fb.innerHTML = `<span class="fq-fb-txt"></span> <div class="fq-fixed-m" style="margin-top:0.3rem;"></div>`;
+                fb.querySelector(".fq-fb-txt").textContent = prefix + item.fixChoiceCorrect;
+                Widgets.renderMath(fb.querySelector(".fq-fixed-m"), item.fixedLatex, false);
+              }
+              card.append(fb);
+            }
+
+            modalCard.append(card);
+          });
+
+          const footer = document.createElement("div");
+          footer.style.cssText = "display:flex; justify-content:flex-end; gap:0.5rem; flex-wrap:wrap; margin-top:0.75rem;";
+          if (!graded) {
+            const checkBtn = document.createElement("button");
+            checkBtn.type = "button";
+            checkBtn.id = "btn-fq-check";
+            checkBtn.className = "btn btn-primary";
+            checkBtn.textContent = "Check My Grading";
+            checkBtn.addEventListener("click", () => {
+              for (let i = 0; i < quiz.items.length; i++) {
+                const s = selections[i];
+                if (!s.verdict) {
+                  showToast(`Choose Looks Right or Has a Mistake on Problem ${i + 1}.`);
+                  return;
+                }
+                if (s.verdict === "mistake" && s.pickedLine === null) {
+                  showToast(`Tap the broken work line on Problem ${i + 1}.`);
+                  return;
+                }
+                if (s.verdict === "mistake" && s.fixPicked === null) {
+                  showToast(`Pick a fix option on Problem ${i + 1}.`);
+                  return;
+                }
+              }
+              graded = true;
+              renderFqModal();
+            });
+            footer.append(checkBtn);
+          } else {
+            const retryBtn = document.createElement("button");
+            retryBtn.type = "button";
+            retryBtn.className = "btn";
+            retryBtn.textContent = "Try Again";
+            retryBtn.addEventListener("click", () => {
+              selections.forEach((s) => {
+                s.verdict = null;
+                s.pickedLine = null;
+                s.fixPicked = null;
+              });
+              graded = false;
+              renderFqModal();
+            });
+            const doneBtn = document.createElement("button");
+            doneBtn.type = "button";
+            doneBtn.className = "btn btn-primary";
+            doneBtn.textContent = "Done";
+            doneBtn.addEventListener("click", closeModal);
+            footer.append(retryBtn, doneBtn);
+          }
+          modalCard.append(footer);
+        }
+
+        renderFqModal();
+        modalBackdrop.classList.remove("hidden");
+      }
 
       function renderUnitView() {
         const uData = LessonsData.units[state.activeUnit];
@@ -740,12 +1944,21 @@
                 <h1>${uData.title}</h1>
                 <p class="prose muted" style="margin-bottom:0;">${uData.subtitle}</p>
               </div>
-              <div style="display:flex; gap:0.4rem;">
+              <div style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
+                <button class="btn btn-sm alg1-peek-toggle" id="btn-alg1-peek-toggle" type="button" aria-expanded="false">Preview in Algebra I</button>
                 <button class="btn btn-sm ${state.unitTab === "lesson" ? "btn-primary" : ""}" id="tab-lesson" type="button">Lesson & Lab</button>
                 <button class="btn btn-sm ${state.unitTab === "practice" ? "btn-primary" : ""}" id="tab-practice" type="button">Mastery Practice</button>
               </div>
             </div>
             <div class="preset-bar" id="skill-pill-bar" style="margin-top:0.5rem;"></div>
+            <div id="unit-alg1-peek-host" class="hidden"></div>
+            <div class="fake-quiz-banner">
+              <div>
+                <strong>Warm-Up Challenge: Grade Sam's 4-Problem Quiz</strong>
+                <span class="muted" style="font-size:0.84rem;"> · Spot 2 right & 2 flawed solutions before your Practice Check (zero mastery penalty)</span>
+              </div>
+              <button class="btn btn-sm btn-indigo" id="btn-launch-fake-quiz" type="button">Grade Sam's Quiz</button>
+            </div>
           </div>
           <div id="unit-body"></div>
         `;
@@ -760,13 +1973,30 @@
           b.addEventListener("click", () => {
             state.activeSkill = sk;
             state.practice.problem = null;
+            state.practice.scratchpadLines = [];
+            state.practice.scratchpadFeedback = null;
             renderUnitView();
           });
           pillBar.append(b);
         });
 
+        const peekToggleBtn = document.getElementById("btn-alg1-peek-toggle");
+        const peekHost = document.getElementById("unit-alg1-peek-host");
+        peekToggleBtn.addEventListener("click", () => {
+          const opening = peekHost.classList.contains("hidden");
+          if (opening && !peekHost.hasChildNodes()) {
+            renderAlg1PeekCard(peekHost, state.activeUnit);
+          }
+          peekHost.classList.toggle("hidden", !opening);
+          peekToggleBtn.setAttribute("aria-expanded", String(opening));
+        });
+
+        document.getElementById("btn-launch-fake-quiz").addEventListener("click", () => {
+          openFakeQuizModal(state.activeUnit);
+        });
+
         document.getElementById("tab-lesson").addEventListener("click", () => { state.unitTab = "lesson"; renderUnitView(); });
-        document.getElementById("tab-practice").addEventListener("click", () => { destroyActiveLab(); state.unitTab = "practice"; state.practice.problem = null; renderUnitView(); });
+        document.getElementById("tab-practice").addEventListener("click", () => { destroyActiveLab(); state.unitTab = "practice"; state.practice.problem = null; state.practice.scratchpadLines = []; state.practice.scratchpadFeedback = null; renderUnitView(); });
 
         const body = document.getElementById("unit-body");
         if (state.unitTab === "lesson") {
@@ -776,9 +2006,108 @@
         }
       }
 
-      function handlePin(payload) {
-        Sync.addPin(payload);
+      let activePinPopoverCleanup = null;
+
+      function closeActivePinPopover() {
+        if (typeof activePinPopoverCleanup === "function") {
+          activePinPopoverCleanup();
+          activePinPopoverCleanup = null;
+        }
+        document.querySelectorAll(".pin-note-popover").forEach((el) => el.remove());
+      }
+
+      function handlePin(payload, anchorEl) {
+        const { pin } = Sync.addPin(payload);
         showToast("Saved for this week's check-in");
+        closeActivePinPopover();
+
+        const btn = anchorEl && anchorEl.nodeType === 1 ? anchorEl : (document.activeElement && document.activeElement.nodeType === 1 ? document.activeElement : null);
+        const cardHeader = btn ? btn.closest(".card-header") : null;
+        const cardEl = btn ? btn.closest(".card") : null;
+
+        const popover = document.createElement("div");
+        popover.className = "pin-note-popover no-print";
+        popover.setAttribute("role", "region");
+        popover.setAttribute("aria-label", "Optional pin note");
+
+        const lbl = document.createElement("label");
+        lbl.className = "pin-note-label";
+        const inputId = "pin-note-input-" + Date.now().toString(36);
+        lbl.setAttribute("for", inputId);
+        lbl.textContent = "What tripped you up? (Optional)";
+
+        const row = document.createElement("div");
+        row.className = "pin-note-row";
+
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.id = inputId;
+        inp.className = "input pin-note-input";
+        inp.maxLength = 120;
+        inp.placeholder = "e.g., Why did the minus turn into a plus?";
+
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "btn btn-sm btn-primary";
+        saveBtn.textContent = "Save Note";
+
+        const skipBtn = document.createElement("button");
+        skipBtn.type = "button";
+        skipBtn.className = "btn btn-sm";
+        skipBtn.textContent = "Skip";
+
+        row.append(inp, saveBtn, skipBtn);
+        popover.append(lbl, row);
+
+        if (cardHeader && cardHeader.parentNode) {
+          cardHeader.insertAdjacentElement("afterend", popover);
+        } else if (cardEl) {
+          cardEl.prepend(popover);
+        } else {
+          mainEl.prepend(popover);
+        }
+
+        const onKey = (ev) => {
+          if (ev.key === "Escape") {
+            ev.preventDefault();
+            closeActivePinPopover();
+          }
+        };
+        const onOutside = (ev) => {
+          if (!popover.contains(ev.target) && (!btn || !btn.contains(ev.target))) {
+            closeActivePinPopover();
+          }
+        };
+        activePinPopoverCleanup = () => {
+          document.removeEventListener("keydown", onKey);
+          document.removeEventListener("click", onOutside);
+          popover.remove();
+        };
+        document.addEventListener("keydown", onKey);
+        setTimeout(() => {
+          if (document.body.contains(popover)) {
+            document.addEventListener("click", onOutside);
+          }
+        }, 0);
+
+        const saveNote = () => {
+          const val = inp.value.trim();
+          if (val) {
+            Sync.updatePinNote(pin.id, val);
+            showToast("Note added to check-in pin");
+          }
+          closeActivePinPopover();
+        };
+
+        saveBtn.addEventListener("click", saveNote);
+        skipBtn.addEventListener("click", closeActivePinPopover);
+        inp.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            saveNote();
+          }
+        });
+        inp.focus();
       }
 
       function destroyActiveLab() {
@@ -810,7 +2139,7 @@
           pinBtn.type = "button";
           pinBtn.className = "btn btn-sm btn-ghost";
           pinBtn.innerHTML = `<svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg><span>Pin</span>`;
-          pinBtn.addEventListener("click", () => handlePin({ skill: skillId, seed: 5150, mode: "practice", variant: "error_debug", userAns: "", context: "Find the Mistake: " + ed.id }));
+          pinBtn.addEventListener("click", (ev) => handlePin({ skill: skillId, seed: 5150, mode: "practice", variant: "error_debug", userAns: "", context: "Find the Mistake: " + ed.id }, ev.currentTarget));
           const liveBtn = document.createElement("button");
           liveBtn.type = "button";
           liveBtn.className = "btn btn-sm";
@@ -939,7 +2268,7 @@
         pinLessonBtn.type = "button";
         pinLessonBtn.className = "btn btn-sm btn-ghost no-print";
         pinLessonBtn.innerHTML = `<svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg><span>Pin for Check-In</span>`;
-        pinLessonBtn.addEventListener("click", () => handlePin({ skill: lesson.id, seed: 1000, mode: "practice", variant: "", userAns: "", context: "Lesson: " + lesson.title }));
+        pinLessonBtn.addEventListener("click", (ev) => handlePin({ skill: lesson.id, seed: 1000, mode: "practice", variant: "", userAns: "", context: "Lesson: " + lesson.title }, ev.currentTarget));
         introHdr.append(pinLessonBtn);
         introCard.append(introHdr);
 
@@ -1232,6 +2561,8 @@
           destroyActiveLab();
           state.unitTab = "practice";
           state.practice.problem = null;
+          state.practice.scratchpadLines = [];
+          state.practice.scratchpadFeedback = null;
           renderUnitView();
         });
         ctaBar.append(ctaBtn);
@@ -1298,20 +2629,93 @@
         });
       }
 
+      function renderCounterexampleStrip(ce) {
+        const strip = document.createElement("div");
+        strip.className = "counterexample-strip";
+        if (!ce) return strip;
+        if (ce.kind === "equation") {
+          strip.append(document.createTextNode("Test your answer "));
+          const subSpan = document.createElement("span");
+          Widgets.renderMath(subSpan, ce.substitutionLatex, false);
+          strip.append(subSpan, document.createTextNode(": Left side = "));
+          const lSpan = document.createElement("span");
+          Widgets.renderMath(lSpan, ce.expectedLatex, false);
+          strip.append(lSpan, document.createTextNode(", Right side = "));
+          const rSpan = document.createElement("span");
+          Widgets.renderMath(rSpan, ce.userLatex, false);
+          strip.append(rSpan, document.createTextNode(" (not equal)."));
+          return strip;
+        }
+        if (ce.substitutionLatex) {
+          strip.append(document.createTextNode("Try plugging in "));
+          const subSpan = document.createElement("span");
+          Widgets.renderMath(subSpan, ce.substitutionLatex, false);
+          strip.append(subSpan, document.createTextNode(": the original gives "));
+        } else {
+          strip.append(document.createTextNode("The original gives "));
+        }
+        const expSpan = document.createElement("span");
+        Widgets.renderMath(expSpan, ce.expectedLatex, false);
+        strip.append(expSpan, document.createTextNode(", but your answer gives "));
+        const usrSpan = document.createElement("span");
+        Widgets.renderMath(usrSpan, ce.userLatex, false);
+        strip.append(usrSpan, document.createTextNode("."));
+        return strip;
+      }
+
+      function getGuessExplanationText(prob) {
+        if (prob && Array.isArray(prob.steps) && prob.steps.length) {
+          const last = prob.steps[prob.steps.length - 1];
+          if (last && last.annotation) return last.annotation;
+        }
+        if (prob && Array.isArray(prob.hints) && prob.hints[1]) return prob.hints[1];
+        if (prob && Array.isArray(prob.hints) && prob.hints[0]) return prob.hints[0];
+        return "Check each operation step by step.";
+      }
+
+      function isScratchpadEligible(prob) {
+        if (!prob || prob.mode !== "practice") return false;
+        if (![3, 4, 5, 7].includes(prob.unit)) return false;
+        if (["U3.S5", "U4.S6", "U5.S5", "U7.S3", "U7.S5"].includes(prob.skill)) return false;
+        const t = prob.answer && prob.answer.type;
+        return ["expression", "equation", "inequality", "compound_inequality", "literal"].includes(t);
+      }
+
+      function advancePracticeProblem(currentProb) {
+        const queue = state.practice.twinQueue || [];
+        for (const item of queue) {
+          item.waitCount -= 1;
+        }
+        const dueIdx = queue.findIndex((item) => item.waitCount <= 0);
+        if (dueIdx >= 0) {
+          const entry = queue.splice(dueIdx, 1)[0];
+          let nextProb = entry.problem;
+          if (!nextProb || (currentProb && nextProb.promptLatex === currentProb.promptLatex)) {
+            nextProb = Engine.generateTwin(entry.problem || currentProb);
+          }
+          nextProb._fromGuessingQueue = true;
+          return nextProb;
+        }
+        return Engine.generateTwin(currentProb);
+      }
+
       function renderPracticeTab(body, skillId) {
         const prof = Sync.getProfile();
-        const st = prof.skills[skillId] || { status: "unstarted", reps: 0, streak: 0, rollingWindow: [] };
 
-        // Restore or generate problem
-        if (!state.practice.problem || state.practice.problem.skill !== skillId) {
+        // Restore or generate problem (preserve queued B8 extra twin rep if active)
+        if (!state.practice.problem || (state.practice.problem.skill !== skillId && !state.practice.problem._fromGuessingQueue)) {
           const draft = Sync.loadDraft("practice_" + skillId);
           const seed = draft && draft.seed ? draft.seed : Math.floor(Date.now() % 900000) + 1000;
           state.practice.problem = Engine.generate(skillId, { seed, mode: "practice" });
           state.practice.hintTier = 0;
           state.practice.selectedMulti = new Set();
           state.practice.startTime = Date.now();
+          state.practice.scratchpadLines = [];
+          state.practice.scratchpadFeedback = null;
         }
         const prob = state.practice.problem;
+        const activeSkillKey = prob.skill;
+        const st = prof.skills[activeSkillKey] || { status: "unstarted", reps: 0, streak: 0, rollingWindow: [] };
         const accPct = st.rollingWindow.length
           ? Math.round((st.rollingWindow.filter(Boolean).length / st.rollingWindow.length) * 100)
           : 0;
@@ -1321,9 +2725,10 @@
             <div class="card-header">
               <div>
                 <span class="badge badge-indigo">${prob.skill}</span>
-                <span class="badge tabular">Streak: ${st.streak || 0}/5</span>
-                <span class="badge tabular">Recent Score: ${accPct}%</span>
-                <span class="badge ${st.status === "mastered" ? "badge-teal" : ""}">${st.status}</span>
+                ${prob._fromGuessingQueue ? `<span class="badge badge-indigo">Extra Practice Rep</span>` : ""}
+                <span id="prac-streak-badge" class="badge tabular">Streak: ${st.streak || 0}/5</span>
+                <span id="prac-acc-badge" class="badge tabular">Recent Score: ${accPct}%</span>
+                <span id="prac-status-badge" class="badge ${st.status === "mastered" ? "badge-teal" : ""}">${st.status}</span>
               </div>
               <div style="display:flex; gap:0.4rem;">
                 <button id="prac-pin" class="btn btn-sm btn-ghost" type="button">Pin for Check-In</button>
@@ -1338,6 +2743,7 @@
             </div>
 
             <div id="prac-input-area"></div>
+            <div id="prac-scratchpad-area" class="no-print"></div>
             <div id="prac-calc-area"></div>
             <div id="prac-feedback"></div>
             <div id="prac-hints"></div>
@@ -1350,10 +2756,30 @@
         }
 
         const inputArea = document.getElementById("prac-input-area");
+        const scratchpadArea = document.getElementById("prac-scratchpad-area");
         const fbEl = document.getElementById("prac-feedback");
         const hintsEl = document.getElementById("prac-hints");
         let inputEl = null;
         let selectedChoiceId = null;
+        let updatePreviewFn = () => {};
+
+        function refreshPracticeBadges(updatedSt) {
+          const curSt = updatedSt || Sync.getProfile().skills[activeSkillKey] || { status: "unstarted", streak: 0, rollingWindow: [] };
+          const sb = document.getElementById("prac-streak-badge");
+          const ab = document.getElementById("prac-acc-badge");
+          const stb = document.getElementById("prac-status-badge");
+          if (sb) sb.textContent = `Streak: ${curSt.streak || 0}/5`;
+          if (ab) {
+            const pct = curSt.rollingWindow && curSt.rollingWindow.length
+              ? Math.round((curSt.rollingWindow.filter(Boolean).length / curSt.rollingWindow.length) * 100)
+              : 0;
+            ab.textContent = `Recent Score: ${pct}%`;
+          }
+          if (stb) {
+            stb.textContent = curSt.status || "unstarted";
+            stb.className = "badge" + (curSt.status === "mastered" ? " badge-teal" : "");
+          }
+        }
 
         function getAnswerValue() {
           if (prob.inputType === "choice4") return selectedChoiceId || "";
@@ -1378,7 +2804,7 @@
               selectedChoiceId = c.id;
               cg.querySelectorAll(".choice-tile").forEach((t) => t.classList.remove("selected"));
               tile.classList.add("selected");
-              submitPractice();
+              submitPractice(false);
             });
             cg.append(tile);
           });
@@ -1434,16 +2860,19 @@
           inputEl.className = "input";
           inputEl.placeholder = "Enter exact answer...";
           inputEl.setAttribute("aria-label", "Practice answer input");
-          const savedDraft = Sync.loadDraft("practice_" + skillId);
+          const savedDraft = Sync.loadDraft("practice_" + activeSkillKey);
           if (savedDraft && savedDraft.seed === prob.seed && savedDraft.raw) {
             inputEl.value = savedDraft.raw;
           }
           inputEl.addEventListener("input", () => {
-            Sync.saveDraft("practice_" + skillId, { seed: prob.seed, raw: inputEl.value });
+            Sync.saveDraft("practice_" + activeSkillKey, { seed: prob.seed, raw: inputEl.value });
             updatePreview();
           });
           inputEl.addEventListener("keydown", (e) => {
-            if (e.key === "Enter") submitPractice();
+            if (e.key === "Enter") {
+              e.preventDefault();
+              submitPractice(e.shiftKey);
+            }
           });
           row.append(inputEl);
           inputArea.append(row);
@@ -1465,17 +2894,26 @@
               Widgets.renderMath(target, tex, false);
             }
           }
+          updatePreviewFn = updatePreview;
           updatePreview();
         }
 
         const ctrl = document.createElement("div");
-        ctrl.style.cssText = "margin-top:0.75rem; display:flex; gap:0.5rem; flex-wrap:wrap;";
+        ctrl.style.cssText = "margin-top:0.75rem; display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;";
         const checkBtn = document.createElement("button");
         checkBtn.type = "button";
         checkBtn.id = "prac-submit";
         checkBtn.className = "btn btn-primary";
-        checkBtn.textContent = "Check Answer";
-        checkBtn.addEventListener("click", submitPractice);
+        checkBtn.textContent = "Check";
+        checkBtn.addEventListener("click", () => submitPractice(false));
+
+        const guessBtn = document.createElement("button");
+        guessBtn.type = "button";
+        guessBtn.id = "prac-guess-submit";
+        guessBtn.className = "btn btn-ghost btn-guess";
+        guessBtn.textContent = "Check (Guessing)";
+        guessBtn.title = "Use this if you aren't sure — we'll explain why it works either way.";
+        guessBtn.addEventListener("click", () => submitPractice(true));
 
         const hintBtn = document.createElement("button");
         hintBtn.type = "button";
@@ -1486,9 +2924,261 @@
           state.practice.hintTier = Math.min(3, state.practice.hintTier + 1);
           renderHints();
         });
-        if (prob.inputType !== "choice4") ctrl.append(checkBtn);
+        if (prob.inputType !== "choice4") {
+          ctrl.append(checkBtn, guessBtn);
+        }
         ctrl.append(hintBtn);
         inputArea.append(ctrl);
+
+        function renderScratchpad(draftText = "") {
+          scratchpadArea.innerHTML = "";
+          if (!isScratchpadEligible(prob)) return;
+
+          const isOpen = Sync.getScratchpadOpen();
+          const toggleRow = document.createElement("div");
+          toggleRow.className = "scratchpad-toggle-row";
+          const toggleBtn = document.createElement("button");
+          toggleBtn.type = "button";
+          toggleBtn.id = "scratchpad-toggle-btn";
+          toggleBtn.className = "btn btn-sm btn-ghost";
+          toggleBtn.setAttribute("aria-expanded", String(isOpen));
+          toggleBtn.innerHTML = `<svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg><span>${isOpen ? "Hide Step-by-Step Scratchpad" : "Show Step-by-Step Scratchpad"}</span>`;
+          toggleBtn.addEventListener("click", () => {
+            Sync.setScratchpadOpen(!isOpen);
+            renderScratchpad(document.getElementById("scratchpad-input")?.value || "");
+          });
+          toggleRow.append(toggleBtn);
+          scratchpadArea.append(toggleRow);
+
+          if (!isOpen) return;
+
+          const lines = state.practice.scratchpadLines;
+          const card = document.createElement("div");
+          card.className = "scratchpad-card";
+
+          const hdr = document.createElement("div");
+          hdr.className = "scratchpad-header";
+          const titleWrap = document.createElement("div");
+          titleWrap.style.cssText = "display:flex; align-items:center; gap:0.5rem;";
+          titleWrap.innerHTML = `<strong style="font-size:0.9rem;">Step-by-Step Scratchpad</strong><span class="badge tabular">${lines.length} / 10</span>`;
+          const clearBtn = document.createElement("button");
+          clearBtn.type = "button";
+          clearBtn.id = "scratchpad-clear-btn";
+          clearBtn.className = "btn btn-sm btn-ghost";
+          clearBtn.textContent = "Clear Scratchpad";
+          clearBtn.disabled = lines.length === 0 && !state.practice.scratchpadFeedback && !draftText;
+          clearBtn.addEventListener("click", () => {
+            state.practice.scratchpadLines = [];
+            state.practice.scratchpadFeedback = null;
+            renderScratchpad("");
+          });
+          hdr.append(titleWrap, clearBtn);
+          card.append(hdr);
+
+          const list = document.createElement("div");
+          list.className = "scratchpad-lines";
+
+          // Line 0: Locked original problem
+          const line0 = document.createElement("div");
+          line0.className = "scratchpad-line scratchpad-line-origin";
+          const l0Main = document.createElement("div");
+          l0Main.className = "scratchpad-line-main";
+          const l0Tag = document.createElement("span");
+          l0Tag.className = "badge";
+          l0Tag.textContent = "Start";
+          const l0Math = document.createElement("span");
+          Widgets.renderMath(l0Math, prob.promptLatex, false);
+          l0Main.append(l0Tag, l0Math);
+          line0.append(l0Main);
+          list.append(line0);
+
+          lines.forEach((ln) => {
+            const row = document.createElement("div");
+            row.className = "scratchpad-line";
+            const main = document.createElement("div");
+            main.className = "scratchpad-line-main";
+            const dot = document.createElement("span");
+            dot.className = "scratchpad-dot scratchpad-dot-teal";
+            const mathEl = document.createElement("span");
+            Widgets.renderMath(mathEl, ln.latex, false);
+            main.append(dot, mathEl);
+            row.append(main);
+
+            const right = document.createElement("div");
+            right.style.cssText = "display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;";
+            if (ln.status === "final") {
+              const pill = document.createElement("span");
+              pill.className = "scratchpad-final-pill";
+              pill.innerHTML = `<svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Looks done!</span>`;
+              const copyBtn = document.createElement("button");
+              copyBtn.type = "button";
+              copyBtn.id = "scratchpad-copy-submit-btn";
+              copyBtn.className = "btn btn-sm btn-primary";
+              copyBtn.textContent = "Copy to Final Answer & Submit";
+              copyBtn.addEventListener("click", () => {
+                if (inputEl) {
+                  inputEl.value = ln.raw;
+                  Sync.saveDraft("practice_" + activeSkillKey, { seed: prob.seed, raw: ln.raw });
+                  updatePreviewFn();
+                }
+                submitPractice(false);
+              });
+              right.append(pill, copyBtn);
+            } else {
+              const okBadge = document.createElement("span");
+              okBadge.className = "scratchpad-status-teal";
+              okBadge.innerHTML = `<svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Equivalent</span>`;
+              right.append(okBadge);
+            }
+            row.append(right);
+            list.append(row);
+          });
+
+          card.append(list);
+
+          const isComplete = lines.some((l) => l.status === "final");
+          if (!isComplete && lines.length < 10) {
+            const wrap = document.createElement("div");
+            wrap.className = "scratchpad-input-wrap";
+
+            const inRow = document.createElement("div");
+            inRow.className = "scratchpad-input-row";
+            const spInput = document.createElement("input");
+            spInput.type = "text";
+            spInput.id = "scratchpad-input";
+            spInput.className = "input";
+            spInput.placeholder = "Type your next step and press Enter...";
+            spInput.setAttribute("aria-label", "Intermediate step scratchpad input");
+            spInput.value = draftText;
+
+            const stepBtn = document.createElement("button");
+            stepBtn.type = "button";
+            stepBtn.id = "scratchpad-check-btn";
+            stepBtn.className = "btn btn-sm";
+            stepBtn.textContent = "Check Step";
+
+            const spPrev = document.createElement("div");
+            spPrev.className = "scratchpad-preview";
+            const spPrevLabel = document.createElement("span");
+            spPrevLabel.className = "preview-label";
+            spPrevLabel.textContent = "Step Preview";
+            const spPrevMath = document.createElement("span");
+            spPrev.append(spPrevLabel, spPrevMath);
+
+            function updateSpPreview() {
+              const v = spInput.value;
+              if (!v.trim()) {
+                spPrevMath.className = "muted";
+                spPrevMath.textContent = "Type a step above";
+                return;
+              }
+              const tex = Widgets.rawInputToLatex(v);
+              if (tex === null) {
+                spPrevMath.className = "muted";
+                spPrevMath.textContent = v;
+              } else {
+                spPrevMath.className = "";
+                Widgets.renderMath(spPrevMath, tex, false);
+              }
+            }
+            updateSpPreview();
+
+            function evaluateScratchpadLine() {
+              const raw = spInput.value;
+              const prevRaw = lines.length ? lines[lines.length - 1].raw : prob.promptLatex;
+              const res = Engine.checkIntermediateStep(prob, raw, prevRaw);
+              if (res.status === "valid" || res.status === "final") {
+                state.practice.scratchpadLines.push({
+                  raw: raw.trim(),
+                  latex: res.latex,
+                  status: res.status
+                });
+                state.practice.scratchpadFeedback = null;
+                renderScratchpad("");
+                const nextIn = document.getElementById("scratchpad-input");
+                if (nextIn) nextIn.focus();
+              } else {
+                state.practice.scratchpadFeedback = {
+                  raw,
+                  status: res.status,
+                  message: res.message,
+                  counterexample: res.counterexample
+                };
+                renderScratchpad(raw);
+                const stayIn = document.getElementById("scratchpad-input");
+                if (stayIn) stayIn.focus();
+              }
+            }
+
+            spInput.addEventListener("input", updateSpPreview);
+            spInput.addEventListener("keydown", (e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                evaluateScratchpadLine();
+              }
+            });
+            stepBtn.addEventListener("click", evaluateScratchpadLine);
+
+            inRow.append(spInput, stepBtn);
+            wrap.append(inRow, spPrev);
+
+            const spFb = state.practice.scratchpadFeedback;
+            if (spFb) {
+              if (spFb.status === "changed") {
+                const warn = document.createElement("div");
+                warn.className = "scratchpad-warning";
+                const head = document.createElement("div");
+                head.className = "scratchpad-warning-head";
+                const msgLeft = document.createElement("span");
+                msgLeft.style.cssText = "display:inline-flex; align-items:center; gap:0.45rem;";
+                msgLeft.innerHTML = `<span class="scratchpad-dot scratchpad-dot-amber"></span><span></span>`;
+                msgLeft.lastChild.textContent = spFb.message || "Wait — something changed on this line";
+
+                const pinStepBtn = document.createElement("button");
+                pinStepBtn.type = "button";
+                pinStepBtn.id = "scratchpad-pin-step-btn";
+                pinStepBtn.className = "btn btn-sm btn-ghost";
+                pinStepBtn.textContent = "Pin This Step";
+                pinStepBtn.addEventListener("click", (ev) => {
+                  handlePin(
+                    {
+                      skill: prob.skill,
+                      seed: prob.seed,
+                      mode: "practice",
+                      userAns: spFb.raw,
+                      context: "Scratchpad Step"
+                    },
+                    ev.currentTarget
+                  );
+                });
+                head.append(msgLeft, pinStepBtn);
+                warn.append(head);
+                if (spFb.counterexample) {
+                  warn.append(renderCounterexampleStrip(spFb.counterexample));
+                }
+                wrap.append(warn);
+              } else {
+                const info = document.createElement("div");
+                info.className = "feedback feedback-invalid";
+                info.style.marginTop = "0";
+                info.textContent = spFb.message;
+                wrap.append(info);
+              }
+            }
+
+            card.append(wrap);
+          } else if (lines.length >= 10 && !isComplete) {
+            const capMsg = document.createElement("div");
+            capMsg.className = "muted";
+            capMsg.style.cssText = "font-size:0.84rem; margin-top:0.5rem;";
+            capMsg.textContent = "Scratchpad reached 10 lines — use Clear Scratchpad to start fresh.";
+            card.append(capMsg);
+          }
+
+          scratchpadArea.append(card);
+        }
+
+        renderScratchpad("");
 
         function renderHints() {
           hintsEl.innerHTML = "";
@@ -1532,7 +3222,9 @@
               state.practice.problem = Engine.generateTwin(prob);
               state.practice.hintTier = 0;
               state.practice.selectedMulti.clear();
-              Sync.clearDraft("practice_" + skillId);
+              state.practice.scratchpadLines = [];
+              state.practice.scratchpadFeedback = null;
+              Sync.clearDraft("practice_" + activeSkillKey);
               renderUnitView();
             });
             box.append(twinBtn);
@@ -1544,12 +3236,12 @@
           }
         }
 
-        function submitPractice() {
+        function submitPractice(isGuessing = false) {
           const val = getAnswerValue();
           const res = Engine.grade(prob, val);
+          const guessing = Boolean(isGuessing);
           fbEl.className = "feedback feedback-" + res.status;
           fbEl.innerHTML = "";
-          fbEl.append(document.createTextNode(res.feedback));
 
           if (res.status === "correct") {
             // Record latency on U0.S1 multiplication facts for the 12x12 heatmap
@@ -1558,47 +3250,113 @@
               if (m) Sync.recordLatency(Number(m[1]), Number(m[2]), Date.now() - state.practice.startTime);
             }
             state.practice.consecutiveMisses = 0;
-            Sync.recordPracticeResult(prob.skill, true, null, state.practice.hintTier >= 3);
-            Sync.clearDraft("practice_" + skillId);
+            const updatedSt = Sync.recordPracticeResult(
+              prob.skill,
+              true,
+              null,
+              state.practice.hintTier >= 3,
+              { guessing }
+            );
+            Sync.clearDraft("practice_" + activeSkillKey);
+            refreshPracticeBadges(updatedSt);
+
+            const topRow = document.createElement("div");
+            topRow.style.cssText = "display:flex; align-items:center; flex-wrap:wrap; gap:0.5rem;";
+            const msgSpan = document.createElement("span");
+            msgSpan.textContent = guessing ? "Nice instinct — you got it right!" : res.feedback;
+            topRow.append(msgSpan);
+
             const nextBtn = document.createElement("button");
             nextBtn.type = "button";
+            nextBtn.id = "prac-next-btn";
             nextBtn.className = "btn btn-primary btn-sm";
-            nextBtn.style.marginLeft = "0.75rem";
             nextBtn.textContent = "Next Problem";
             nextBtn.addEventListener("click", () => {
-              state.practice.problem = Engine.generateTwin(prob);
+              state.practice.problem = advancePracticeProblem(prob);
               state.practice.hintTier = 0;
               state.practice.selectedMulti.clear();
               state.practice.startTime = Date.now();
+              state.practice.scratchpadLines = [];
+              state.practice.scratchpadFeedback = null;
               renderUnitView();
             });
-            fbEl.append(nextBtn);
+            topRow.append(nextBtn);
+            fbEl.append(topRow);
+
+            if (guessing && !(state.practice.hintTier >= 3)) {
+              state.practice.twinQueue.push({
+                skill: prob.skill,
+                problem: Engine.generateTwin(prob),
+                waitCount: 2
+              });
+              const whyLine = document.createElement("div");
+              whyLine.className = "guess-why-line";
+              const whyStrong = document.createElement("strong");
+              whyStrong.textContent = "Here's why that worked: ";
+              const whyBody = document.createElement("span");
+              Widgets.renderRichText(whyBody, getGuessExplanationText(prob));
+              whyLine.append(whyStrong, whyBody);
+              fbEl.append(whyLine);
+            }
             updateHeaderAndSidebar();
+          } else if (res.status === "needs_simplify") {
+            fbEl.append(document.createTextNode(res.feedback));
           } else if (res.status === "incorrect") {
             state.practice.consecutiveMisses++;
-            Sync.recordPracticeResult(prob.skill, false, res.misconceptionTag, false);
+            const updatedSt = Sync.recordPracticeResult(prob.skill, false, res.misconceptionTag, false, { guessing });
+            refreshPracticeBadges(updatedSt);
+
+            if (guessing) {
+              const lead = document.createElement("div");
+              lead.innerHTML = `<strong>Good call flagging that — here's the first move:</strong>`;
+              fbEl.append(lead);
+              if (res.feedback) {
+                const sub = document.createElement("div");
+                sub.style.marginTop = "0.25rem";
+                sub.textContent = res.feedback;
+                fbEl.append(sub);
+              }
+              state.practice.hintTier = Math.max(state.practice.hintTier, 1);
+              renderHints();
+            } else {
+              fbEl.append(document.createTextNode(res.feedback));
+            }
+
+            if (prob.mode === "practice") {
+              const ce = Engine.buildCounterexample(prob, val);
+              if (ce) {
+                fbEl.append(renderCounterexampleStrip(ce));
+              }
+            }
+
             const ref = Engine.getRefresher(prob.skill);
             if (state.practice.consecutiveMisses >= 3 && ref && Array.isArray(ref.prereqs) && ref.prereqs.length > 0) {
               const refLink = document.createElement("button");
               refLink.type = "button";
               refLink.id = "prac-refresher-link";
               refLink.className = "btn btn-sm";
-              refLink.style.marginLeft = "0.65rem";
+              refLink.style.marginTop = "0.5rem";
               refLink.textContent = "Need a quick refresher?";
               refLink.addEventListener("click", () => openRefresherDrawer(prob.skill));
               fbEl.append(refLink);
             }
+            updateHeaderAndSidebar();
+          } else {
+            fbEl.append(document.createTextNode(res.feedback));
           }
         }
 
-        document.getElementById("prac-pin").addEventListener("click", () => {
-          handlePin({ skill: prob.skill, seed: prob.seed, mode: "practice", userAns: getAnswerValue(), context: "Mastery Practice" });
+        document.getElementById("prac-pin").addEventListener("click", (ev) => {
+          handlePin({ skill: prob.skill, seed: prob.seed, mode: "practice", userAns: getAnswerValue(), context: "Mastery Practice" }, ev.currentTarget);
         });
         document.getElementById("prac-new").addEventListener("click", () => {
-          state.practice.problem = Engine.generateTwin(prob);
+          state.practice.problem = advancePracticeProblem(prob);
           state.practice.hintTier = 0;
           state.practice.selectedMulti.clear();
-          Sync.clearDraft("practice_" + skillId);
+          state.practice.startTime = Date.now();
+          state.practice.scratchpadLines = [];
+          state.practice.scratchpadFeedback = null;
+          Sync.clearDraft("practice_" + activeSkillKey);
           renderUnitView();
         });
       }
@@ -1673,6 +3431,7 @@
           return `<div class="step-line">
             <div><strong>Unit ${u}</strong> &nbsp; ${badge}</div>
             <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+              <button class="btn btn-sm" data-open-fake-quiz="${u}" type="button">Warm-Up: Grade Sam's Quiz</button>
               <button class="btn btn-sm btn-primary" data-open-exam="${id}:A" type="button">Form A (Practice Check)</button>
               <button class="btn btn-sm" data-open-exam="${id}:B" type="button">Form B (PIN)</button>
               <button class="btn btn-sm" data-open-exam="${id}:C" type="button">Form C (PIN)</button>
@@ -1720,6 +3479,12 @@
           </div>
         `;
 
+        mainEl.querySelectorAll("[data-open-fake-quiz]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            openFakeQuizModal(Number(btn.dataset.openFakeQuiz));
+          });
+        });
+
         mainEl.querySelectorAll("[data-open-exam]").forEach((btn) => {
           btn.addEventListener("click", () => {
             const [id, form] = btn.dataset.openExam.split(":");
@@ -1728,6 +3493,7 @@
             state.assessForm = form;
             state.assessPrintMode = false;
             state.assessShowKey = false;
+            state.assessWatchoutDismissedKey = null;
             renderApp();
           });
         });
@@ -1777,9 +3543,111 @@
         }
       }
 
+      function getUnitWatchouts(profile, unitNum) {
+        const counts = {};
+        Engine.SKILL_ORDER.forEach((sk) => {
+          if (Engine.SKILLS[sk].unit !== unitNum) return;
+          const errs = profile.skills && profile.skills[sk] && profile.skills[sk].errors ? profile.skills[sk].errors : {};
+          Object.entries(errs).forEach(([tag, cnt]) => {
+            if (cnt >= 1) counts[tag] = (counts[tag] || 0) + cnt;
+          });
+        });
+
+        const topTags = Object.entries(counts)
+          .sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]))
+          .slice(0, 2)
+          .map(([tag]) => tag);
+
+        const defaults = (LessonsData.UNIT_BOSS_WATCHOUTS && LessonsData.UNIT_BOSS_WATCHOUTS[unitNum]) || [];
+        defaults.forEach((tag) => {
+          if (topTags.length < 2 && !topTags.includes(tag)) {
+            topTags.push(tag);
+          }
+        });
+
+        return topTags.slice(0, 2).map((tag) => ({
+          tag,
+          text: LessonsData.getWatchoutText(tag)
+        }));
+      }
+
+      function renderWatchoutInterstitial(exam, unitNum, draftKeyName) {
+        const prof = Sync.getProfile();
+        const watchouts = getUnitWatchouts(prof, unitNum);
+        state.assessIsInteractiveFormA = false;
+        state.assessFormASubmitted = false;
+
+        mainEl.innerHTML = `
+          <div class="card watchout-card no-print" id="watchout-interstitial">
+            <div class="card-header">
+              <div>
+                <span class="badge badge-amber">${exam.title}</span>
+                <h1 style="margin-top:0.35rem;">Quick Heads-Up Before You Start</h1>
+              </div>
+            </div>
+            <p class="prose muted" style="margin-bottom:0.85rem;">Based on your recent Unit ${unitNum} practice, watch out for these 2 habits:</p>
+            <div class="watchout-list" id="watchout-list"></div>
+            <div style="margin-top:1.1rem; display:flex; justify-content:flex-end;">
+              <button id="btn-start-forma-watchout" class="btn btn-primary" type="button">Got It — Start Practice Check</button>
+            </div>
+          </div>
+        `;
+
+        const listEl = document.getElementById("watchout-list");
+        watchouts.forEach((w) => {
+          const item = document.createElement("div");
+          item.className = "watchout-item";
+          item.setAttribute("data-watchout-tag", w.tag);
+          renderRichText(item, w.text);
+          listEl.append(item);
+        });
+
+        document.getElementById("btn-start-forma-watchout").addEventListener("click", () => {
+          state.assessWatchoutDismissedKey = draftKeyName;
+          renderInteractiveFormA(exam);
+        });
+      }
+
       function renderInteractiveFormA(exam) {
         const draftKeyName = `exam_${exam.id}_${exam.form}`;
-        const answers = Sync.loadDraft(draftKeyName) || {};
+        const rawDraft = Sync.loadDraft(draftKeyName);
+        let answers = {};
+        let initialFlagged = [];
+        if (rawDraft && typeof rawDraft === "object" && ("answers" in rawDraft || "flagged" in rawDraft)) {
+          answers = rawDraft.answers && typeof rawDraft.answers === "object" ? Object.assign({}, rawDraft.answers) : {};
+          initialFlagged = Array.isArray(rawDraft.flagged)
+            ? rawDraft.flagged.filter((n) => Number.isInteger(n) && n >= 0 && n < exam.items.length)
+            : [];
+        } else if (rawDraft && typeof rawDraft === "object") {
+          answers = Object.assign({}, rawDraft);
+        }
+
+        const hasDraftProgress = Object.values(answers).some((v) => String(v || "").trim() !== "") || initialFlagged.length > 0;
+        const unitMatch = /^U(\d)$/.exec(exam.id);
+        const unitNum = unitMatch ? Number(unitMatch[1]) : null;
+
+        if (unitNum !== null && !hasDraftProgress && state.assessWatchoutDismissedKey !== draftKeyName) {
+          renderWatchoutInterstitial(exam, unitNum, draftKeyName);
+          return;
+        }
+
+        const flaggedSet = new Set(initialFlagged);
+        let currentIndex = 0;
+
+        function persistDraft() {
+          Sync.saveDraft(draftKeyName, {
+            answers,
+            flagged: Array.from(flaggedSet).sort((a, b) => a - b)
+          });
+        }
+
+        function isItemAnswered(idx) {
+          const item = exam.items[idx];
+          return item ? String(answers[item.itemNumber] || "").trim() !== "" : false;
+        }
+
+        state.assessIsInteractiveFormA = true;
+        state.assessFormASubmitted = false;
 
         mainEl.innerHTML = `
           <div class="card no-print">
@@ -1790,27 +3658,87 @@
               </div>
               <button id="btn-print-blank" class="btn btn-sm" type="button">Print Blank Copy</button>
             </div>
-            <p class="prose muted">Your answers auto-save after every entry. Submit when finished for an immediate skill-by-skill score breakdown. (Reference Card is hidden during Practice Checks.)</p>
+            <p class="prose muted">Your answers auto-save after every entry. Flag any tough question to revisit it later, then submit when finished for an immediate skill-by-skill score breakdown. (Reference Card is hidden during Practice Checks.)</p>
           </div>
+          <nav id="check-nav-strip" class="check-nav-strip no-print" aria-label="Practice check question navigator"></nav>
           <div id="forma-items"></div>
           <div class="card no-print" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
             <button id="btn-clear-forma" class="btn btn-sm" type="button">Clear Answers</button>
-            <button id="btn-submit-forma" class="btn btn-primary" type="button">Submit & Grade Practice Check</button>
+            <button id="btn-submit-forma" class="btn btn-primary" type="button">Finish & Score Check</button>
           </div>
           <div id="forma-results"></div>
         `;
 
+        const navStrip = document.getElementById("check-nav-strip");
+        const navPills = [];
+
+        function updateNavStrip() {
+          navPills.forEach((pill, idx) => {
+            const answered = isItemAnswered(idx);
+            const flagged = flaggedSet.has(idx);
+            const isCurr = idx === currentIndex;
+
+            pill.classList.toggle("is-current", isCurr);
+            pill.classList.toggle("is-answered", answered);
+            pill.classList.toggle("is-flagged", flagged);
+            if (isCurr) pill.setAttribute("aria-current", "step");
+            else pill.removeAttribute("aria-current");
+
+            const parts = [`Question ${idx + 1}`];
+            if (isCurr) parts.push("current");
+            if (answered) parts.push("answered");
+            else parts.push("unanswered");
+            if (flagged) parts.push("flagged for review");
+            pill.setAttribute("aria-label", parts.join(", "));
+          });
+        }
+
+        function jumpToItem(idx) {
+          if (idx < 0 || idx >= exam.items.length) return;
+          currentIndex = idx;
+          updateNavStrip();
+          const cardEl = document.getElementById(`fa-card-${idx}`);
+          if (cardEl) {
+            cardEl.scrollIntoView({ behavior: "smooth", block: "center" });
+            const focusTarget = cardEl.querySelector("input.input, button.choice-tile, button.divisor-chip");
+            if (focusTarget) {
+              try { focusTarget.focus({ preventScroll: true }); } catch (_) { focusTarget.focus(); }
+            }
+          }
+        }
+
+        exam.items.forEach((item, idx) => {
+          const pill = document.createElement("button");
+          pill.type = "button";
+          pill.className = "check-nav-pill";
+          pill.dataset.navIdx = String(idx);
+          pill.innerHTML = `
+            <span class="check-nav-num">${item.itemNumber}</span>
+            <span class="check-nav-dot" aria-hidden="true"></span>
+            <svg class="check-nav-flag-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>
+          `;
+          pill.addEventListener("click", () => jumpToItem(idx));
+          navStrip.append(pill);
+          navPills.push(pill);
+        });
+
         const wrap = document.getElementById("forma-items");
-        exam.items.forEach((item) => {
+        exam.items.forEach((item, idx) => {
           const p = item.problem;
           const card = document.createElement("div");
           card.className = "card";
+          card.id = `fa-card-${idx}`;
+          const isFlagged = flaggedSet.has(idx);
           card.innerHTML = `
             <div class="card-header">
               <strong>Item ${item.itemNumber}</strong>
-              <div style="display:flex; gap:0.35rem;">
+              <div style="display:flex; gap:0.35rem; align-items:center; flex-wrap:wrap;">
                 ${p.allowCalculator ? '<span class="badge badge-indigo">Calculator Allowed</span>' : ""}
                 <span class="badge">${item.skill}</span>
+                <button type="button" class="btn btn-sm flag-toggle-btn no-print" id="fa-flag-${idx}" aria-pressed="${isFlagged ? "true" : "false"}">
+                  <svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>
+                  <span>${isFlagged ? "Flagged" : "Flag for Review"}</span>
+                </button>
               </div>
             </div>
             <div>${p.promptText}</div>
@@ -1818,9 +3746,75 @@
             ${p.embedGrid ? `<div class="embed-grid-box">${Widgets.renderPrintCoordGrid({ size: 220 })}</div>` : p.svgData ? `<div>${Widgets.renderProblemSvg(p.svgData)}</div>` : ""}
             <div id="fa-in-${item.itemNumber}" style="margin-top:0.7rem;"></div>
             <div id="fa-calc-${item.itemNumber}"></div>
+            <div class="check-item-actions no-print">
+              <button type="button" class="btn btn-sm" id="fa-skip-${idx}">Skip for Now →</button>
+              <button type="button" class="btn btn-sm" id="fa-next-${idx}">${idx < exam.items.length - 1 ? "Next →" : "Review & Finish →"}</button>
+            </div>
             <div id="fa-fb-${item.itemNumber}"></div>
           `;
           wrap.append(card);
+
+          card.addEventListener("focusin", () => {
+            if (currentIndex !== idx) {
+              currentIndex = idx;
+              updateNavStrip();
+            }
+          });
+
+          const flagBtn = card.querySelector(`#fa-flag-${idx}`);
+          flagBtn.addEventListener("click", () => {
+            if (flaggedSet.has(idx)) flaggedSet.delete(idx);
+            else flaggedSet.add(idx);
+            const nowFlagged = flaggedSet.has(idx);
+            flagBtn.setAttribute("aria-pressed", String(nowFlagged));
+            flagBtn.querySelector("span").textContent = nowFlagged ? "Flagged" : "Flag for Review";
+            currentIndex = idx;
+            persistDraft();
+            updateNavStrip();
+          });
+
+          card.querySelector(`#fa-skip-${idx}`).addEventListener("click", () => {
+            const total = exam.items.length;
+            let target = -1;
+            for (let step = 1; step < total; step++) {
+              const cand = (idx + step) % total;
+              if (!isItemAnswered(cand)) {
+                target = cand;
+                break;
+              }
+            }
+            if (target === -1 && flaggedSet.size > 0) {
+              for (let step = 1; step <= total; step++) {
+                const cand = (idx + step) % total;
+                if (flaggedSet.has(cand)) {
+                  target = cand;
+                  break;
+                }
+              }
+            }
+            if (target >= 0) {
+              jumpToItem(target);
+            } else {
+              const subBtn = document.getElementById("btn-submit-forma");
+              if (subBtn) {
+                subBtn.scrollIntoView({ behavior: "smooth", block: "center" });
+                subBtn.focus();
+              }
+            }
+          });
+
+          card.querySelector(`#fa-next-${idx}`).addEventListener("click", () => {
+            if (idx < exam.items.length - 1) {
+              jumpToItem(idx + 1);
+            } else {
+              const subBtn = document.getElementById("btn-submit-forma");
+              if (subBtn) {
+                subBtn.scrollIntoView({ behavior: "smooth", block: "center" });
+                subBtn.focus();
+              }
+            }
+          });
+
           Widgets.renderMath(card.querySelector(`#fa-m-${item.itemNumber}`), p.promptLatex, true);
           if (p.allowCalculator) {
             mountMiniCalculator(card.querySelector(`#fa-calc-${item.itemNumber}`));
@@ -1838,9 +3832,11 @@
               Widgets.renderMath(btn.querySelector(".ch-m"), c.latex, false);
               btn.addEventListener("click", () => {
                 answers[item.itemNumber] = c.id;
-                Sync.saveDraft(draftKeyName, answers);
+                currentIndex = idx;
+                persistDraft();
                 cg.querySelectorAll(".choice-tile").forEach((t) => t.classList.remove("selected"));
                 btn.classList.add("selected");
+                updateNavStrip();
               });
               cg.append(btn);
             });
@@ -1857,7 +3853,9 @@
             let isNone = savedVal === "none";
             const syncMulti = () => {
               answers[item.itemNumber] = isNone ? "none" : activeSet.size ? Array.from(activeSet).sort((a, b) => a - b).join(", ") : "";
-              Sync.saveDraft(draftKeyName, answers);
+              currentIndex = idx;
+              persistDraft();
+              updateNavStrip();
             };
             [2, 3, 5, 9, 10].forEach((d) => {
               const b = document.createElement("button");
@@ -1902,22 +3900,17 @@
             inp.value = answers[item.itemNumber] || "";
             inp.addEventListener("input", () => {
               answers[item.itemNumber] = inp.value;
-              Sync.saveDraft(draftKeyName, answers);
+              currentIndex = idx;
+              persistDraft();
+              updateNavStrip();
             });
             inWrap.append(inp);
           }
         });
 
-        document.getElementById("btn-print-blank").addEventListener("click", () => {
-          state.assessPrintMode = true;
-          state.assessShowKey = false;
-          renderAssessView();
-        });
-        document.getElementById("btn-clear-forma").addEventListener("click", () => {
-          Sync.clearDraft(draftKeyName);
-          renderAssessView();
-        });
-        document.getElementById("btn-submit-forma").addEventListener("click", () => {
+        updateNavStrip();
+
+        function scoreFormA() {
           let score = 0;
           const bySkill = {};
           exam.items.forEach((item) => {
@@ -1937,6 +3930,9 @@
             if (!ok) Widgets.renderMath(fb.querySelector(".exp-m"), item.answerLatex, false);
           });
 
+          Sync.clearDraft(draftKeyName);
+          flaggedSet.clear();
+          updateNavStrip();
           Sync.recordTestScore(`${exam.id}-${exam.form}`, score, exam.items.length);
           const pct = Math.round((score / exam.items.length) * 100);
           const resDiv = document.getElementById("forma-results");
@@ -1951,11 +3947,109 @@
             </div>
             ${rows}
           `;
+          if (/^U(\d)$/.test(exam.id)) {
+            const completedUnit = Number(exam.id.slice(1));
+            const peekWrap = document.createElement("div");
+            peekWrap.id = "forma-alg1-peek-host";
+            renderAlg1PeekCard(peekWrap, completedUnit);
+            resDiv.append(peekWrap);
+          }
           resDiv.scrollIntoView({ behavior: "smooth" });
+          state.assessFormASubmitted = true;
+          state.assessIsInteractiveFormA = false;
+          checkSessionNudge();
+        }
+
+        function openPreSubmitModal(unansweredIdxList, flaggedIdxList) {
+          modalDismissible = true;
+          modalCard.className = "modal-card";
+          modalCard.innerHTML = "";
+
+          const hdr = document.createElement("div");
+          hdr.className = "card-header";
+          hdr.innerHTML = `<div><span class="badge badge-amber">Quick Check Before Scoring</span><h2 style="margin-top:0.35rem;">Ready to finish ${exam.title}?</h2></div>`;
+          const closeBtn = document.createElement("button");
+          closeBtn.type = "button";
+          closeBtn.className = "btn btn-sm";
+          closeBtn.textContent = "Keep Working";
+          closeBtn.addEventListener("click", closeModal);
+          hdr.append(closeBtn);
+          modalCard.append(hdr);
+
+          const parts = [];
+          if (flaggedIdxList.length) {
+            const nums = flaggedIdxList.map((i) => `#${exam.items[i].itemNumber}`).join(", ");
+            parts.push(`${flaggedIdxList.length} flagged question${flaggedIdxList.length === 1 ? "" : "s"} (${nums})`);
+          }
+          if (unansweredIdxList.length) {
+            const nums = unansweredIdxList.map((i) => `#${exam.items[i].itemNumber}`).join(", ");
+            parts.push(`${unansweredIdxList.length} blank (${nums})`);
+          }
+          const msg = document.createElement("p");
+          msg.className = "prose";
+          msg.textContent = `You have ${parts.join(" and ")}. Want to jump back before scoring?`;
+          modalCard.append(msg);
+
+          const jumpIndices = Array.from(new Set([...flaggedIdxList, ...unansweredIdxList])).sort((a, b) => a - b);
+          const jumps = document.createElement("div");
+          jumps.className = "submit-review-jumps";
+          jumpIndices.forEach((idx) => {
+            const jBtn = document.createElement("button");
+            jBtn.type = "button";
+            jBtn.className = "btn btn-sm" + (flaggedSet.has(idx) ? " badge-amber" : "");
+            jBtn.dataset.jumpIdx = String(idx);
+            jBtn.textContent = `#${exam.items[idx].itemNumber}${flaggedSet.has(idx) ? " (Flagged)" : ""}`;
+            jBtn.addEventListener("click", () => {
+              closeModal();
+              jumpToItem(idx);
+            });
+            jumps.append(jBtn);
+          });
+          modalCard.append(jumps);
+
+          const footer = document.createElement("div");
+          footer.style.cssText = "margin-top:1.1rem; display:flex; justify-content:flex-end; gap:0.5rem; flex-wrap:wrap;";
+          const scoreAnywayBtn = document.createElement("button");
+          scoreAnywayBtn.type = "button";
+          scoreAnywayBtn.id = "btn-score-anyway";
+          scoreAnywayBtn.className = "btn btn-primary";
+          scoreAnywayBtn.textContent = "Score Anyway";
+          scoreAnywayBtn.addEventListener("click", () => {
+            closeModal();
+            scoreFormA();
+          });
+          footer.append(scoreAnywayBtn);
+          modalCard.append(footer);
+
+          modalBackdrop.classList.remove("hidden");
+        }
+
+        document.getElementById("btn-print-blank").addEventListener("click", () => {
+          state.assessPrintMode = true;
+          state.assessShowKey = false;
+          renderAssessView();
+        });
+        document.getElementById("btn-clear-forma").addEventListener("click", () => {
+          Sync.clearDraft(draftKeyName);
+          state.assessWatchoutDismissedKey = draftKeyName;
+          renderAssessView();
+        });
+        document.getElementById("btn-submit-forma").addEventListener("click", () => {
+          const unanswered = [];
+          exam.items.forEach((_, idx) => {
+            if (!isItemAnswered(idx)) unanswered.push(idx);
+          });
+          const flagged = Array.from(flaggedSet).sort((a, b) => a - b);
+          if (unanswered.length > 0 || flagged.length > 0) {
+            openPreSubmitModal(unanswered, flagged);
+          } else {
+            scoreFormA();
+          }
         });
       }
 
       function renderPrintableAssessment(exam) {
+        state.assessIsInteractiveFormA = false;
         const meta = Sync.getMeta();
         const activeName = meta.profiles[meta.activeProfile].name;
 
@@ -2051,7 +4145,556 @@
           state.assessShowKey = !state.assessShowKey;
           renderPrintableAssessment(exam);
         });
-        document.getElementById("btn-do-print").addEventListener("click", () => window.print());
+        document.getElementById("btn-do-print").addEventListener("click", () => {
+          cleanupIsolatedPrint();
+          window.print();
+        });
+      }
+
+      // =====================================================================
+      // ISOLATED PRINT ORCHESTRATION + MODULE B12 (WALL ROADMAP) & B13 (PORTFOLIO)
+      // =====================================================================
+
+      function cleanupIsolatedPrint() {
+        document.body.classList.remove("printing-roadmap", "printing-portfolio");
+        const styleEl = document.getElementById("pa-print-page-style");
+        if (styleEl) styleEl.remove();
+        const rm = document.getElementById("print-roadmap-sheet");
+        if (rm) rm.textContent = "";
+        const pf = document.getElementById("print-portfolio-sheet");
+        if (pf) pf.textContent = "";
+      }
+
+      function executeIsolatedPrint(mode) {
+        const prev = document.getElementById("pa-print-page-style");
+        if (prev) prev.remove();
+        const styleEl = document.createElement("style");
+        styleEl.id = "pa-print-page-style";
+        styleEl.textContent = mode === "roadmap"
+          ? "@page { size: letter landscape; margin: 0.45in; }"
+          : "@page { size: letter portrait; margin: 0.6in; }";
+        document.head.appendChild(styleEl);
+        document.body.classList.remove("printing-roadmap", "printing-portfolio");
+        document.body.classList.add(mode === "roadmap" ? "printing-roadmap" : "printing-portfolio");
+        window.print();
+      }
+
+      window.addEventListener("afterprint", cleanupIsolatedPrint);
+
+      const ROADMAP_SKILL_LABELS = {
+        "U0.S1": "Mult. & Div. Facts",
+        "U0.S2": "Divisibility & Factors",
+        "U0.S3": "Prime Factorization",
+        "U0.S4": "GCF & LCM",
+        "U1.S1": "Signed Num. & |x|",
+        "U1.S2": "Add/Sub Integers",
+        "U1.S3": "Mult/Div & Zero Rules",
+        "U1.S4": "Sign–Exponent Traps",
+        "U1.S5": "GEMS w/ Negatives",
+        "U2.S1": "Reduce & Normalize",
+        "U2.S2": "Add/Sub Fractions",
+        "U2.S3": "Mult/Div Fractions",
+        "U2.S4": "Complex Fractions",
+        "U2.S5": "Decimals & FDP",
+        "U3.S1": "Eval. w/ Negatives",
+        "U3.S2": "Combining Like Terms",
+        "U3.S3": "Distributive Property",
+        "U3.S4": "Factoring GCF",
+        "U3.S5": "Translating Phrases",
+        "U4.S1": "1- & 2-Step Equations",
+        "U4.S2": "Multi-Step Equations",
+        "U4.S3": "Both Sides & Special",
+        "U4.S4": "Clear Frac./Decimals",
+        "U4.S5": "Literal Formulas",
+        "U4.S6": "Equation Modeling",
+        "U5.S1": "Graphs & Reading",
+        "U5.S2": "1- & 2-Step Sign Flip",
+        "U5.S3": "Multi-Step Ineq.",
+        "U5.S4": "Compound AND / OR",
+        "U5.S5": "Boundary Phrasing",
+        "U6.S1": "Unit Rates & Tables",
+        "U6.S2": "Alg. Proportions",
+        "U6.S3": "Dimensional Analysis",
+        "U6.S4": "Percent Equation",
+        "U6.S5": "% Change & Reverse",
+        "U7.S1": "Exponent Laws",
+        "U7.S2": "Zero & Neg. Exp.",
+        "U7.S3": "Powers & Root Bounds",
+        "U7.S4": "Simplified Radicals",
+        "U7.S5": "Scientific Notation",
+        "U8.S1": "Quadrants & Solutions",
+        "U8.S2": "Slope from Pts/Graph",
+        "U8.S3": "Intercepts & Tables",
+        "U8.S4": "Graph y = mx + b",
+        "U8.S5": "Write y = mx + b",
+        "U8.S6": "Interpret m & b",
+        "U9.S1": "Angle Pairs & Tri.",
+        "U9.S2": "Area & Circ. (π)",
+        "U9.S3": "Prism & Cyl. Volume",
+        "U9.S4": "Pythagorean Theorem",
+        "U9.S5": "Mean, Med., Mode"
+      };
+
+      const ROADMAP_UNIT_TITLES = [
+        "Fluency Skill Check",
+        "Signed Numbers & GEMS",
+        "Rational Numbers",
+        "Algebraic Expressions",
+        "Linear Equations",
+        "Linear Inequalities",
+        "Ratios, Proportions & %",
+        "Exponents, Roots & Sci. Not.",
+        "Coordinate Plane & Linear Models",
+        "Formula Geometry & Data"
+      ];
+
+      function makeRoadmapArrowSvg() {
+        const ns = "http://www.w3.org/2000/svg";
+        const wrap = document.createElement("div");
+        wrap.className = "roadmap-arrow";
+        const svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("viewBox", "0 0 20 16");
+        svg.setAttribute("aria-hidden", "true");
+        const line = document.createElementNS(ns, "line");
+        line.setAttribute("x1", "1");
+        line.setAttribute("y1", "8");
+        line.setAttribute("x2", "17");
+        line.setAttribute("y2", "8");
+        line.setAttribute("stroke", "#000000");
+        line.setAttribute("stroke-width", "1.6");
+        const head = document.createElementNS(ns, "polyline");
+        head.setAttribute("points", "12,3 18,8 12,13");
+        head.setAttribute("fill", "none");
+        head.setAttribute("stroke", "#000000");
+        head.setAttribute("stroke-width", "1.6");
+        svg.append(line, head);
+        wrap.append(svg);
+        return wrap;
+      }
+
+      function makeRoadmapCheckboxLine(labelText, checked) {
+        const row = document.createElement("div");
+        row.className = "roadmap-check-line" + (checked ? " is-checked" : "");
+        const box = document.createElement("span");
+        box.className = "roadmap-box";
+        box.textContent = checked ? "☑" : "☐";
+        const txt = document.createElement("span");
+        txt.className = "roadmap-label";
+        txt.textContent = labelText;
+        row.append(box, txt);
+        return row;
+      }
+
+      function buildRoadmapUnitCard(unitNum, prof, includeProgress) {
+        const card = document.createElement("div");
+        card.className = "roadmap-unit-card";
+
+        const head = document.createElement("div");
+        head.className = "roadmap-unit-head";
+        head.textContent = `Unit ${unitNum}: ${ROADMAP_UNIT_TITLES[unitNum]}`;
+        card.append(head);
+
+        const list = document.createElement("div");
+        list.className = "roadmap-skills-list";
+        const skills = Engine.SKILL_ORDER.filter((id) => Engine.SKILLS[id].unit === unitNum);
+        skills.forEach((sk) => {
+          const shortCode = sk.split(".")[1];
+          const label = `${shortCode} ${ROADMAP_SKILL_LABELS[sk] || Engine.SKILLS[sk].title}`;
+          const mastered = includeProgress && prof.skills && prof.skills[sk] && prof.skills[sk].status === "mastered";
+          list.append(makeRoadmapCheckboxLine(label, Boolean(mastered)));
+        });
+        card.append(list);
+
+        const tests = (prof && prof.tests) || {};
+        const foot = document.createElement("div");
+        foot.className = "roadmap-unit-foot";
+        const checkADone = includeProgress && Boolean(tests[`U${unitNum}-A`]);
+        const checkBCDone = includeProgress && Boolean(tests[`U${unitNum}-B`] || tests[`U${unitNum}-C`]);
+        foot.append(
+          makeRoadmapCheckboxLine("Practice Check (A)", checkADone),
+          makeRoadmapCheckboxLine("Unit Test (B/C)", checkBCDone)
+        );
+        card.append(foot);
+        return card;
+      }
+
+      function buildRoadmapMilestoneCard({ title, subtitle, checked, isFinal }) {
+        const card = document.createElement("div");
+        card.className = "roadmap-milestone-card" + (isFinal ? " is-final" : "");
+
+        const top = document.createElement("div");
+        top.className = "roadmap-milestone-title";
+        top.textContent = title;
+        const sub = document.createElement("div");
+        sub.className = "roadmap-milestone-sub";
+        sub.textContent = subtitle;
+        const check = makeRoadmapCheckboxLine(isFinal ? "Completed" : "Passed", Boolean(checked));
+
+        card.append(top, sub, check);
+        return card;
+      }
+
+      function buildRoadmapPrintSheet(profileId, includeProgress) {
+        const sheet = document.getElementById("print-roadmap-sheet");
+        if (!sheet) return;
+        sheet.textContent = "";
+
+        const meta = Sync.getMeta();
+        const prof = Sync.getProfile(profileId);
+        const tests = prof.tests || {};
+        const learnerName = (meta.profiles && meta.profiles[profileId] && meta.profiles[profileId].name) || "Learner";
+
+        const header = document.createElement("header");
+        header.className = "roadmap-header";
+
+        const titleEl = document.createElement("div");
+        titleEl.className = "roadmap-title";
+        titleEl.textContent = `${learnerName}'s Prealgebra Roadmap`;
+
+        const metaFields = document.createElement("div");
+        metaFields.className = "roadmap-header-meta";
+        const modeTag = includeProgress ? "Progress Snapshot" : "Day 1 Map";
+        metaFields.textContent = `Start Date: ____________   |   Target Finish: ____________   |   ${modeTag}`;
+        header.append(titleEl, metaFields);
+        sheet.append(header);
+
+        const grid = document.createElement("div");
+        grid.className = "roadmap-rows";
+
+        const addRow = (label, buildItemsFn) => {
+          const rowWrap = document.createElement("div");
+          rowWrap.className = "roadmap-row-wrap";
+          const rowTag = document.createElement("div");
+          rowTag.className = "roadmap-row-tag";
+          rowTag.textContent = label;
+          const rowTrack = document.createElement("div");
+          rowTrack.className = "roadmap-row-track";
+          buildItemsFn(rowTrack);
+          rowWrap.append(rowTag, rowTrack);
+          grid.append(rowWrap);
+        };
+
+        addRow("Row 1 · Foundations", (track) => {
+          [0, 1, 2, 3].forEach((u, idx) => {
+            if (idx > 0) track.append(makeRoadmapArrowSvg());
+            track.append(buildRoadmapUnitCard(u, prof, includeProgress));
+          });
+          track.append(makeRoadmapArrowSvg());
+          track.append(buildRoadmapMilestoneCard({
+            title: "★ Check-In 1",
+            subtitle: "Units 1–3",
+            checked: includeProgress && Boolean(tests["CI1-A"] || tests["CI1-B"]),
+            isFinal: false
+          }));
+        });
+
+        addRow("Row 2 · Core Algebra Bridge", (track) => {
+          [4, 5, 6].forEach((u, idx) => {
+            if (idx > 0) track.append(makeRoadmapArrowSvg());
+            track.append(buildRoadmapUnitCard(u, prof, includeProgress));
+          });
+          track.append(makeRoadmapArrowSvg());
+          track.append(buildRoadmapMilestoneCard({
+            title: "★ Check-In 2",
+            subtitle: "Units 4–6",
+            checked: includeProgress && Boolean(tests["CI2-A"] || tests["CI2-B"]),
+            isFinal: false
+          }));
+        });
+
+        addRow("Row 3 · Functions, Geometry & Finish", (track) => {
+          [7, 8, 9].forEach((u, idx) => {
+            if (idx > 0) track.append(makeRoadmapArrowSvg());
+            track.append(buildRoadmapUnitCard(u, prof, includeProgress));
+          });
+          track.append(makeRoadmapArrowSvg());
+          const finishCluster = document.createElement("div");
+          finishCluster.className = "roadmap-finish-cluster";
+          finishCluster.append(
+            buildRoadmapMilestoneCard({
+              title: "★ Check-In 3",
+              subtitle: "Units 7–9",
+              checked: includeProgress && Boolean(tests["CI3-A"] || tests["CI3-B"]),
+              isFinal: false
+            }),
+            makeRoadmapArrowSvg(),
+            buildRoadmapMilestoneCard({
+              title: "🏆 Algebra I Final",
+              subtitle: "Readiness Exam",
+              checked: includeProgress && Boolean(tests["FINAL-A"] || tests["FINAL-B"] || tests["FINAL-PORTFOLIO"]),
+              isFinal: true
+            })
+          );
+          track.append(finishCluster);
+        });
+
+        sheet.append(grid);
+      }
+
+      function openRoadmapPrintDialog({ profileId, showLearnerPicker } = {}) {
+        const meta = Sync.getMeta();
+        let selectedPid = profileId || meta.activeProfile || "sisterA";
+        let selectedMode = "progress";
+        modalDismissible = true;
+
+        modalCard.className = "modal-card";
+        modalCard.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.75rem; margin-bottom:0.75rem;">
+            <div>
+              <span class="badge badge-teal">1-Page Wall Roadmap</span>
+              <h2 style="margin-top:0.3rem; margin-bottom:0.2rem;">Print Wall Roadmap (Units 0–9)</h2>
+              <p class="muted" style="margin:0; font-size:0.88rem;">Formats onto 1 Letter Landscape page in pure black-on-white ink.</p>
+            </div>
+            <button id="rm-close-btn" class="btn btn-sm" type="button" aria-label="Close">Close</button>
+          </div>
+          ${showLearnerPicker ? `
+            <div class="answer-row" style="margin-bottom:0.85rem;">
+              <label for="rm-learner-select" style="font-weight:600; font-size:0.9rem;">Learner:</label>
+              <select id="rm-learner-select" class="input">
+                <option value="sisterA"></option>
+                <option value="sisterB"></option>
+              </select>
+            </div>
+          ` : ""}
+          <div class="roadmap-choice-group" role="radiogroup" aria-label="Roadmap Print Mode">
+            <label class="roadmap-choice-card" for="rm-mode-blank">
+              <input id="rm-mode-blank" type="radio" name="rm-mode" value="blank">
+              <div>
+                <strong>Blank Map (Day 1 Print)</strong>
+                <div class="muted" style="font-size:0.84rem;">Prints all boxes empty for hand-highlighting beside your desk.</div>
+              </div>
+            </label>
+            <label class="roadmap-choice-card is-selected" for="rm-mode-progress">
+              <input id="rm-mode-progress" type="radio" name="rm-mode" value="progress" checked>
+              <div>
+                <strong>With Current Progress</strong>
+                <div class="muted" style="font-size:0.84rem;">Pre-checks mastered sub-skills and completed checks for <span id="rm-learner-label"></span>.</div>
+              </div>
+            </label>
+          </div>
+          <div style="display:flex; justify-content:flex-end; gap:0.5rem; margin-top:1rem;">
+            <button id="rm-cancel-btn" class="btn" type="button">Cancel</button>
+            <button id="rm-print-btn" class="btn btn-primary" type="button">Print 1-Page Roadmap</button>
+          </div>
+        `;
+
+        const learnerLabelEl = document.getElementById("rm-learner-label");
+        const updateLearnerLabel = () => {
+          const name = (meta.profiles && meta.profiles[selectedPid] && meta.profiles[selectedPid].name) || "Learner";
+          if (learnerLabelEl) learnerLabelEl.textContent = name;
+        };
+        if (showLearnerPicker) {
+          const sel = document.getElementById("rm-learner-select");
+          sel.options[0].textContent = meta.profiles.sisterA.name;
+          sel.options[1].textContent = meta.profiles.sisterB.name;
+          sel.value = selectedPid;
+          sel.addEventListener("change", () => {
+            selectedPid = sel.value;
+            updateLearnerLabel();
+          });
+        }
+        updateLearnerLabel();
+
+        const cards = modalCard.querySelectorAll(".roadmap-choice-card");
+        modalCard.querySelectorAll('input[name="rm-mode"]').forEach((radio) => {
+          radio.addEventListener("change", () => {
+            selectedMode = radio.value;
+            cards.forEach((c) => c.classList.toggle("is-selected", c.contains(radio) && radio.checked));
+          });
+        });
+
+        document.getElementById("rm-close-btn").addEventListener("click", closeModal);
+        document.getElementById("rm-cancel-btn").addEventListener("click", closeModal);
+        document.getElementById("rm-print-btn").addEventListener("click", () => {
+          closeModal();
+          cleanupIsolatedPrint();
+          buildRoadmapPrintSheet(selectedPid, selectedMode === "progress");
+          executeIsolatedPrint("roadmap");
+        });
+
+        modalBackdrop.classList.remove("hidden");
+      }
+
+      function buildPortfolioPrintSheet(profileId, record, placement) {
+        const sheet = document.getElementById("print-portfolio-sheet");
+        if (!sheet) return;
+        sheet.textContent = "";
+
+        const prof = Sync.getProfile(profileId);
+        const activeDaysCount = Array.isArray(prof.activeDays) ? prof.activeDays.length : 0;
+        const totalReps = Object.values(prof.skills || {}).reduce((sum, s) => sum + (Number(s.reps) || 0), 0);
+
+        // Section 1: Formal Header
+        const header = document.createElement("header");
+        header.className = "portfolio-print-header";
+        const h1 = document.createElement("h1");
+        h1.textContent = "High School Prealgebra — Algebra I Readiness Record";
+        const metaGrid = document.createElement("div");
+        metaGrid.className = "portfolio-print-meta";
+
+        const addMetaCell = (label, value) => {
+          const cell = document.createElement("div");
+          const strong = document.createElement("strong");
+          strong.textContent = label + " ";
+          const span = document.createElement("span");
+          span.textContent = value;
+          cell.append(strong, span);
+          metaGrid.append(cell);
+        };
+        addMetaCell("Student Full Name:", record.studentFullName || "Learner");
+        addMetaCell("Completion Date:", record.date || "");
+        addMetaCell("Exam Form:", `Form ${record.form === "B" ? "B" : "A"}`);
+        addMetaCell("Active Study Days:", String(activeDaysCount));
+        addMetaCell("Total Practice Reps:", String(totalReps));
+        header.append(h1, metaGrid);
+        sheet.append(header);
+
+        // Section 2: Overall Result & Placement Box
+        const resultBox = document.createElement("div");
+        resultBox.className = "portfolio-print-result-box";
+
+        const resultTop = document.createElement("div");
+        resultTop.className = "portfolio-print-result-top";
+        const scoreEl = document.createElement("div");
+        scoreEl.className = "portfolio-print-score";
+        scoreEl.textContent = `Overall Score: ${placement.totalCorrect} / 30 — ${placement.overallPctRounded}%`;
+        const statusEl = document.createElement("div");
+        statusEl.className = "portfolio-print-placement";
+        statusEl.textContent = `Placement: ${placement.label}`;
+        resultTop.append(scoreEl, statusEl);
+
+        const noteLine = document.createElement("div");
+        noteLine.className = "portfolio-print-prescription";
+        noteLine.textContent = placement.prescription;
+
+        resultBox.append(resultTop, noteLine);
+        sheet.append(resultBox);
+
+        // Section 3: 5-Domain Readiness Table
+        const domSection = document.createElement("section");
+        domSection.className = "portfolio-print-section";
+        const domTitle = document.createElement("h2");
+        domTitle.textContent = "Algebra I Readiness Domains (A–E)";
+        const domTable = document.createElement("table");
+        domTable.className = "portfolio-print-table";
+        domTable.innerHTML = `
+          <thead>
+            <tr>
+              <th>Domain</th>
+              <th>Focus & Units Covered</th>
+              <th>Score</th>
+              <th>Percent</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+        `;
+        const domBody = document.createElement("tbody");
+        placement.domains.forEach((d) => {
+          const tr = document.createElement("tr");
+          const c1 = document.createElement("td");
+          c1.textContent = `Domain ${d.id}${d.core ? "" : " (Supporting)"}`;
+          const c2 = document.createElement("td");
+          c2.textContent = `${d.name} (${d.units})`;
+          const c3 = document.createElement("td");
+          c3.className = "tabular";
+          c3.textContent = `${d.score} / ${d.max}`;
+          const c4 = document.createElement("td");
+          c4.className = "tabular";
+          c4.textContent = `${d.pctRounded}%`;
+          const c5 = document.createElement("td");
+          c5.textContent = d.status;
+          tr.append(c1, c2, c3, c4, c5);
+          domBody.append(tr);
+        });
+        domTable.append(domBody);
+        domSection.append(domTitle, domTable);
+        sheet.append(domSection);
+
+        // Section 4: Unit Completion Summary (Units 0–9) 2x5 Table
+        const unitSection = document.createElement("section");
+        unitSection.className = "portfolio-print-section";
+        const unitTitle = document.createElement("h2");
+        unitTitle.textContent = "Unit Completion Summary (Units 0–9)";
+        const unitTable = document.createElement("table");
+        unitTable.className = "portfolio-print-table portfolio-unit-table";
+        unitTable.innerHTML = `
+          <thead>
+            <tr>
+              <th>Unit (0–4)</th>
+              <th>Mastered</th>
+              <th>Unit Test</th>
+              <th>Unit (5–9)</th>
+              <th>Mastered</th>
+              <th>Unit Test</th>
+            </tr>
+          </thead>
+        `;
+        const unitBody = document.createElement("tbody");
+        const tests = prof.tests || {};
+        const formatUnitCells = (uNum) => {
+          const skList = Engine.SKILL_ORDER.filter((id) => Engine.SKILLS[id].unit === uNum);
+          const mastered = skList.filter((id) => prof.skills && prof.skills[id] && prof.skills[id].status === "mastered").length;
+          let testTxt = "—";
+          for (const f of ["C", "B", "A"]) {
+            const rec = tests[`U${uNum}-${f}`];
+            if (rec && Number.isFinite(Number(rec.score)) && Number.isFinite(Number(rec.total))) {
+              testTxt = `${rec.score}/${rec.total} (${f})`;
+              break;
+            }
+          }
+          return {
+            title: `U${uNum}: ${ROADMAP_UNIT_TITLES[uNum]}`,
+            mastered: `${mastered}/${skList.length}`,
+            test: testTxt
+          };
+        };
+
+        for (let rowIdx = 0; rowIdx < 5; rowIdx++) {
+          const left = formatUnitCells(rowIdx);
+          const right = formatUnitCells(rowIdx + 5);
+          const tr = document.createElement("tr");
+          [left.title, left.mastered, left.test, right.title, right.mastered, right.test].forEach((val, colIdx) => {
+            const td = document.createElement("td");
+            if (colIdx === 1 || colIdx === 2 || colIdx === 4 || colIdx === 5) td.className = "tabular";
+            td.textContent = val;
+            tr.append(td);
+          });
+          unitBody.append(tr);
+        }
+        unitTable.append(unitBody);
+        unitSection.append(unitTitle, unitTable);
+        sheet.append(unitSection);
+
+        // Section 5: Mentor Notes & Sign-Off Footer
+        const footerSection = document.createElement("section");
+        footerSection.className = "portfolio-print-section portfolio-print-footer";
+        const notesTitle = document.createElement("h2");
+        notesTitle.textContent = "Mentor Summary Note & Sign-Off";
+        const notesBox = document.createElement("div");
+        notesBox.className = "portfolio-print-notes";
+        if (record.mentorNote && record.mentorNote.trim()) {
+          notesBox.textContent = record.mentorNote.trim();
+        } else {
+          notesBox.classList.add("is-blank");
+          notesBox.textContent = "No additional mentor notes recorded.";
+        }
+
+        const sigGrid = document.createElement("div");
+        sigGrid.className = "portfolio-print-signatures";
+        ["Mentor Signature & Date", "Parent / Homeschool Administrator Signature & Date"].forEach((roleLabel) => {
+          const sigCell = document.createElement("div");
+          sigCell.className = "portfolio-sig-cell";
+          const line = document.createElement("div");
+          line.className = "portfolio-sig-line";
+          const lbl = document.createElement("div");
+          lbl.className = "portfolio-sig-label";
+          lbl.textContent = roleLabel;
+          sigCell.append(line, lbl);
+          sigGrid.append(sigCell);
+        });
+
+        footerSection.append(notesTitle, notesBox, sigGrid);
+        sheet.append(footerSection);
       }
 
       // =====================================================================
@@ -2107,14 +4750,74 @@
 
         mainEl.innerHTML = `
           <div class="card">
-            <div class="card-header">
+              <div class="card-header">
               <div>
                 <span class="badge badge-indigo">Mentor Dashboard (Unlocked)</span>
                 <h1 style="margin-top:0.3rem;">Weekly Check-In Pulse</h1>
               </div>
-              <button id="m-lock-btn" class="btn btn-sm" type="button">Lock Mentor View</button>
+              <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                <button id="m-sync-now" class="btn btn-sm ${meta.webhookUrl && meta.familyToken ? "" : "hidden"}" type="button">Sync Now</button>
+                <button id="m-print-roadmap" class="btn btn-sm" type="button">
+                  <svg class="icon" viewBox="0 0 24 24"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+                  <span>Print Wall Roadmap</span>
+                </button>
+                <button id="m-lock-btn" class="btn btn-sm" type="button">Lock Mentor View</button>
+              </div>
             </div>
             <div class="grid-2">${summarize(pA, meta.profiles.sisterA.name)}${summarize(pB, meta.profiles.sisterB.name)}</div>
+          </div>
+
+          <div class="card" id="m-portfolio-card">
+            <div class="card-header">
+              <div>
+                <span class="badge badge-teal">Module B13 · Homeschool Readiness</span>
+                <h2 style="margin-top:0.3rem; margin-bottom:0;">Algebra I Portfolio Record</h2>
+              </div>
+              <div class="answer-row" style="margin:0;">
+                <label for="m-port-learner" style="font-weight:600; font-size:0.86rem;">Learner:</label>
+                <select id="m-port-learner" class="input" aria-label="Portfolio Learner">
+                  <option value="sisterA"></option>
+                  <option value="sisterB"></option>
+                </select>
+              </div>
+            </div>
+            <p class="muted" style="font-size:0.88rem; margin-bottom:0.85rem;">Enter paper or online Final Exam domain scores (30 items total) to compute the 3-tier Algebra I placement status and print a 1-page Portfolio Record.</p>
+
+            <div class="portfolio-meta-grid">
+              <div>
+                <label class="portfolio-field-label" for="m-port-fullname">Student Full Name (shown on printout)</label>
+                <input id="m-port-fullname" class="input" type="text" placeholder="Full Name" style="width:100%;">
+              </div>
+              <div>
+                <label class="portfolio-field-label" for="m-port-form">Exam Form</label>
+                <select id="m-port-form" class="input" style="width:100%;">
+                  <option value="A">Form A</option>
+                  <option value="B">Form B</option>
+                </select>
+              </div>
+              <div>
+                <label class="portfolio-field-label" for="m-port-date">Completion Date</label>
+                <input id="m-port-date" class="input" type="date" style="width:100%;">
+              </div>
+            </div>
+
+            <div class="portfolio-domains-grid" id="m-port-domains-wrap"></div>
+
+            <div style="margin-top:0.75rem;">
+              <label class="portfolio-field-label" for="m-port-note">Optional Mentor Summary Note (2–3 sentences)</label>
+              <textarea id="m-port-note" class="input" rows="2" placeholder="Optional readiness observation or recommendation..." style="width:100%; resize:vertical;"></textarea>
+            </div>
+
+            <div id="m-port-preview" class="portfolio-preview-box" style="margin-top:0.85rem;"></div>
+
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-top:0.85rem;">
+              <button id="m-port-save" class="btn btn-sm btn-primary" type="button">Save Portfolio Record</button>
+              <button id="m-port-print" class="btn btn-sm btn-indigo" type="button">
+                <svg class="icon" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                <span>Print 1-Page Portfolio Sheet</span>
+              </button>
+            </div>
+            <div id="m-port-msg" style="margin-top:0.5rem;"></div>
           </div>
 
           <div class="card">
@@ -2162,14 +4865,35 @@
                 <input id="m-json-import" type="file" accept=".json,application/json" style="display:none;">
               </label>
             </div>
+            <div class="answer-row" style="max-width:420px; margin-bottom:0.85rem;">
+              <label for="m-nudge-select" style="font-weight:600; font-size:0.9rem; white-space:nowrap;">Session Stopping Nudge:</label>
+              <select id="m-nudge-select" class="input" aria-label="Session Stopping Nudge">
+                <option value="30">30 minutes</option>
+                <option value="35">35 minutes (Default)</option>
+                <option value="40">40 minutes</option>
+                <option value="0">Off</option>
+              </select>
+            </div>
             <div class="answer-row" style="max-width:420px;">
               <input id="m-new-pin" class="input" type="password" placeholder="New Mentor PIN (4+ chars)">
               <button id="m-save-pin" class="btn btn-sm btn-indigo" type="button">Update PIN</button>
             </div>
             <div id="m-settings-msg" style="margin-top:0.5rem;"></div>
-            <div class="muted" style="font-size:0.78rem; margin-top:0.75rem;">Offline Cache Version: <span id="m-sw-ver">pa-suite-v1.2.2</span></div>
+            <div class="muted" style="font-size:0.78rem; margin-top:0.75rem;">Offline Cache Version: <span id="m-sw-ver">pa-suite-v1.6.0</span></div>
           </div>
         `;
+
+        const nudgeSelect = document.getElementById("m-nudge-select");
+        if (nudgeSelect) {
+          nudgeSelect.value = String(Sync.getNudgeMinutes());
+          nudgeSelect.addEventListener("change", () => {
+            const saved = Sync.setNudgeMinutes(Number(nudgeSelect.value));
+            const msg = document.getElementById("m-settings-msg");
+            msg.className = "feedback feedback-correct";
+            msg.textContent = saved === 0 ? "Session stopping nudge turned off." : `Session stopping nudge set to ${saved} minutes.`;
+            checkSessionNudge();
+          });
+        }
 
         const pinsList = document.getElementById("m-pins-list");
         if (!allPins.length) {
@@ -2188,12 +4912,18 @@
             ctx.className = "muted";
             ctx.textContent = ` ${pin.context}${pin.userAns ? " (Attempt: " + pin.userAns + ")" : ""}`;
             info.append(strong, document.createTextNode(" · "), badge, ctx);
+            if (pin.note) {
+              const noteLine = document.createElement("div");
+              noteLine.className = "pin-note-callout";
+              noteLine.textContent = pin.note;
+              info.append(noteLine);
+            }
             row.append(info);
             const openBtn = document.createElement("button");
             openBtn.type = "button";
             openBtn.className = "btn btn-sm btn-indigo";
             openBtn.textContent = "Open Review";
-            openBtn.addEventListener("click", () => openReviewOverlay({ skill: pin.skill, seed: pin.seed, mode: pin.mode, variant: pin.variant, userAns: pin.userAns }));
+            openBtn.addEventListener("click", () => openReviewOverlay({ skill: pin.skill, seed: pin.seed, mode: pin.mode, variant: pin.variant, userAns: pin.userAns, note: pin.note || "" }));
             row.append(openBtn);
             pinsList.append(row);
           });
@@ -2246,6 +4976,148 @@
           renderMentorView();
         });
 
+        document.getElementById("m-print-roadmap").addEventListener("click", () => {
+          openRoadmapPrintDialog({ profileId: meta.activeProfile, showLearnerPicker: true });
+        });
+
+        const mentorSyncBtn = document.getElementById("m-sync-now");
+        if (mentorSyncBtn) {
+          mentorSyncBtn.addEventListener("click", () => triggerManualSync(mentorSyncBtn));
+        }
+
+        // Wire Module B13: Algebra I Portfolio Record
+        const portLearnerSel = document.getElementById("m-port-learner");
+        const portFullNameIn = document.getElementById("m-port-fullname");
+        const portFormSel = document.getElementById("m-port-form");
+        const portDateIn = document.getElementById("m-port-date");
+        const portDomainsWrap = document.getElementById("m-port-domains-wrap");
+        const portNoteIn = document.getElementById("m-port-note");
+        const portPreviewEl = document.getElementById("m-port-preview");
+        const portMsgEl = document.getElementById("m-port-msg");
+
+        portLearnerSel.options[0].textContent = meta.profiles.sisterA.name;
+        portLearnerSel.options[1].textContent = meta.profiles.sisterB.name;
+        portLearnerSel.value = meta.activeProfile || "sisterA";
+
+        const domainInputs = {};
+        Sync.FINAL_DOMAINS.forEach((d) => {
+          const row = document.createElement("div");
+          row.className = "portfolio-domain-row";
+          const lbl = document.createElement("label");
+          lbl.setAttribute("for", `m-port-dom-${d.id}`);
+          lbl.textContent = `Domain ${d.id} — ${d.name} (${d.units})`;
+          const ctrl = document.createElement("div");
+          ctrl.className = "portfolio-domain-ctrl";
+          const inp = document.createElement("input");
+          inp.id = `m-port-dom-${d.id}`;
+          inp.type = "number";
+          inp.min = "0";
+          inp.max = String(d.max);
+          inp.step = "1";
+          inp.className = "input portfolio-score-input tabular";
+          inp.value = "0";
+          const maxSpan = document.createElement("span");
+          maxSpan.className = "muted tabular";
+          maxSpan.textContent = `/ ${d.max}`;
+          ctrl.append(inp, maxSpan);
+          row.append(lbl, ctrl);
+          portDomainsWrap.append(row);
+          domainInputs[d.id] = inp;
+        });
+
+        const readPortfolioForm = () => {
+          const domains = {};
+          Sync.FINAL_DOMAINS.forEach((d) => {
+            const raw = Number(domainInputs[d.id].value);
+            const clamped = Number.isFinite(raw) ? Math.max(0, Math.min(d.max, Math.round(raw))) : 0;
+            domains[d.id] = clamped;
+          });
+          return {
+            form: portFormSel.value === "B" ? "B" : "A",
+            date: portDateIn.value,
+            studentFullName: portFullNameIn.value,
+            domains,
+            mentorNote: portNoteIn.value
+          };
+        };
+
+        const renderPortfolioPreview = () => {
+          const rec = readPortfolioForm();
+          const placement = Sync.computeFinalPlacement(rec.domains);
+          portPreviewEl.textContent = "";
+          portPreviewEl.className = `portfolio-preview-box tier-${placement.tier}`;
+
+          const topLine = document.createElement("div");
+          topLine.className = "portfolio-preview-top";
+          const scoreBadge = document.createElement("strong");
+          scoreBadge.className = "tabular";
+          scoreBadge.textContent = `${placement.totalCorrect} / 30 (${placement.overallPctRounded}%)`;
+          const tierBadge = document.createElement("span");
+          tierBadge.className = `badge ${placement.tier === "ready" ? "badge-teal" : placement.tier === "conditional" ? "badge-amber" : "badge-crimson"}`;
+          tierBadge.textContent = placement.label;
+          topLine.append(scoreBadge, tierBadge);
+
+          const rxLine = document.createElement("div");
+          rxLine.className = "muted";
+          rxLine.style.fontSize = "0.86rem";
+          rxLine.style.marginTop = "0.35rem";
+          rxLine.textContent = placement.prescription;
+
+          const chips = document.createElement("div");
+          chips.className = "portfolio-domain-chips";
+          placement.domains.forEach((d) => {
+            const chip = document.createElement("span");
+            chip.className = "badge tabular";
+            chip.textContent = `${d.id}: ${d.score}/${d.max} (${d.pctRounded}% · ${d.status})`;
+            chips.append(chip);
+          });
+
+          portPreviewEl.append(topLine, rxLine, chips);
+        };
+
+        const loadPortfolioIntoForm = (pid) => {
+          const rec = Sync.getPortfolioRecord(pid);
+          portFullNameIn.value = rec.studentFullName;
+          portFormSel.value = rec.form;
+          portDateIn.value = rec.date;
+          portNoteIn.value = rec.mentorNote;
+          Sync.FINAL_DOMAINS.forEach((d) => {
+            domainInputs[d.id].value = String(rec.domains[d.id] || 0);
+          });
+          portMsgEl.className = "";
+          portMsgEl.textContent = "";
+          renderPortfolioPreview();
+        };
+
+        loadPortfolioIntoForm(portLearnerSel.value);
+        portLearnerSel.addEventListener("change", () => loadPortfolioIntoForm(portLearnerSel.value));
+        Object.values(domainInputs).forEach((inp) => inp.addEventListener("input", renderPortfolioPreview));
+        portFormSel.addEventListener("change", renderPortfolioPreview);
+        portDateIn.addEventListener("change", renderPortfolioPreview);
+        portFullNameIn.addEventListener("input", renderPortfolioPreview);
+
+        const persistCurrentPortfolio = () => {
+          const pid = portLearnerSel.value;
+          const res = Sync.savePortfolioRecord(pid, readPortfolioForm());
+          Sync.FINAL_DOMAINS.forEach((d) => {
+            domainInputs[d.id].value = String(res.record.domains[d.id]);
+          });
+          portFullNameIn.value = res.record.studentFullName;
+          portDateIn.value = res.record.date;
+          portMsgEl.className = "feedback feedback-correct";
+          portMsgEl.textContent = `Saved ${res.record.studentFullName}'s Form ${res.record.form} Portfolio Record (${res.placement.totalCorrect}/30 — ${res.placement.label}).`;
+          renderPortfolioPreview();
+          return { pid, ...res };
+        };
+
+        document.getElementById("m-port-save").addEventListener("click", persistCurrentPortfolio);
+        document.getElementById("m-port-print").addEventListener("click", () => {
+          const saved = persistCurrentPortfolio();
+          cleanupIsolatedPrint();
+          buildPortfolioPrintSheet(saved.pid, saved.record, saved.placement);
+          executeIsolatedPrint("portfolio");
+        });
+
         document.getElementById("m-gen-links").addEventListener("click", () => {
           const out = document.getElementById("m-links-out");
           try {
@@ -2291,13 +5163,19 @@
 
       function renderApp() {
         destroyActiveLab();
+        if (state.view !== "assess") {
+          state.assessIsInteractiveFormA = false;
+          state.assessFormASubmitted = false;
+        }
         updateThemeUi();
         updateHeaderAndSidebar();
         if (state.view === "today") renderTodayView();
+        else if (state.view === "warmup") renderWarmupView();
         else if (state.view === "unit") renderUnitView();
         else if (state.view === "assess-hub") renderAssessHub();
         else if (state.view === "assess") renderAssessView();
         else if (state.view === "mentor") renderMentorView();
+        checkSessionNudge();
       }
 
       document.getElementById("btn-theme-toggle").addEventListener("click", () => {
@@ -2306,13 +5184,15 @@
       });
 
       document.getElementById("btn-switch-profile").addEventListener("click", () => {
-        Sync.switchProfile();
-        state.practice.problem = null;
-        showToast("Switched active profile to " + Sync.getMeta().profiles[Sync.getMeta().activeProfile].name);
-        renderApp();
+        showProfilePicker({ dismissible: true });
       });
 
       refBtn.addEventListener("click", openReferenceDrawer);
+
+      document.getElementById("btn-print-roadmap").addEventListener("click", () => {
+        sidebarEl.classList.remove("open");
+        openRoadmapPrintDialog({ profileId: Sync.getMeta().activeProfile, showLearnerPicker: false });
+      });
 
       document.getElementById("btn-mentor-view").addEventListener("click", () => {
         state.view = "mentor";
@@ -2338,6 +5218,7 @@
             state.assessForm = form;
             state.assessPrintMode = false;
             state.assessShowKey = false;
+            state.assessWatchoutDismissedKey = null;
           }
           sidebarEl.classList.remove("open");
           renderApp();
@@ -2345,7 +5226,7 @@
       });
 
       drawerBackdrop.addEventListener("click", (e) => { if (e.target === drawerBackdrop) closeDrawer(); });
-      modalBackdrop.addEventListener("click", (e) => { if (e.target === modalBackdrop) closeModal(); });
+      modalBackdrop.addEventListener("click", (e) => { if (e.target === modalBackdrop && modalDismissible) closeModal(); });
 
       // Service Worker Registration + Calm Update Banner (05 Section 5D)
       if ("serviceWorker" in navigator) {
@@ -2356,8 +5237,20 @@
             if (!banner || !btn) return;
             banner.classList.remove("hidden");
             btn.onclick = () => {
+              let reloaded = false;
+              navigator.serviceWorker.addEventListener("controllerchange", () => {
+                if (!reloaded) {
+                  reloaded = true;
+                  window.location.reload();
+                }
+              });
               worker.postMessage({ type: "SKIP_WAITING" });
-              window.location.reload();
+              setTimeout(() => {
+                if (!reloaded) {
+                  reloaded = true;
+                  window.location.reload();
+                }
+              }, 350);
             };
           };
           if (reg.waiting) showUpdate(reg.waiting);
@@ -2373,16 +5266,94 @@
         }).catch(() => {});
       }
 
+      async function triggerManualSync(btnEl) {
+        if (!btnEl || btnEl.disabled) return;
+        const labelSpan = btnEl.querySelector("span");
+        const setLabel = (txt) => {
+          if (labelSpan) labelSpan.textContent = txt;
+          else btnEl.textContent = txt;
+        };
+        btnEl.disabled = true;
+        setLabel("Syncing...");
+        const cooldownTimer = setTimeout(() => {
+          btnEl.disabled = false;
+        }, 10000);
+        try {
+          const res = await Sync.pullRemoteState({ force: true, nocache: true });
+          if (res && res.noteChanged && !res.updated) {
+            const note = Sync.getMentorNote();
+            showToast(note.visible ? "Note from your weekly check-in updated" : "Weekly check-in note cleared");
+          } else if (res && !res.updated && !res.noteChanged) {
+            if (res.ok) showToast("Already up to date");
+            else if (res.reason === "offline_or_unconfigured") showToast("Sync is offline or not configured");
+            else showToast("Could not reach sync sheet — try again later");
+          }
+        } catch (_) {
+          showToast("Could not reach sync sheet — try again later");
+          clearTimeout(cooldownTimer);
+          btnEl.disabled = false;
+        } finally {
+          setLabel("Sync Now");
+        }
+      }
+
+      function scheduleBackgroundPull(opts) {
+        const run = () => Sync.pullRemoteState(opts || {}).catch(() => {});
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(() => setTimeout(run, 0));
+        } else {
+          setTimeout(run, 0);
+        }
+      }
+
+      const topSyncBtn = document.getElementById("btn-sync-now");
+      if (topSyncBtn) {
+        topSyncBtn.addEventListener("click", () => triggerManualSync(topSyncBtn));
+      }
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+          Sync.pullRemoteState().catch(() => {});
+        }
+      });
+
+      window.addEventListener("pa:remote-sync", (e) => {
+        const detail = (e && e.detail) || {};
+        const activePid = Sync.getMeta().activeProfile;
+        if (detail.profileId && detail.profileId !== activePid) return;
+        if (detail.updated) {
+          const fromLabel = detail.remoteDevice ? `Synced new progress from ${detail.remoteDevice}` : "Synced new progress";
+          showToast(fromLabel);
+          updateHeaderAndSidebar();
+          if (state.view !== "assess") {
+            renderApp();
+          }
+        } else if (detail.noteChanged) {
+          renderMentorNoteBanner();
+        }
+      });
+
       // Init query params (?sync= and ?review=)
       const initRes = Sync.initFromQuery();
-      renderApp();
       if (initRes.syncConnected) {
         showToast("Weekly check-in sync connected");
       }
       if (initRes.review) {
+        renderApp();
         openReviewOverlay(initRes.review);
-      } else if (Sync.needsOnboarding()) {
-        showOnboardingModal();
+      } else {
+        let picked = false;
+        try { picked = sessionStorage.getItem("pa_session_picked_v1") === "1"; } catch (_) {}
+        if (!picked) {
+          updateThemeUi();
+          showProfilePicker({ dismissible: false });
+        } else {
+          renderApp();
+          if (Sync.needsOnboarding()) {
+            showOnboardingModal();
+          }
+          scheduleBackgroundPull();
+        }
       }
     })();
   </script>
