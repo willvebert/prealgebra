@@ -786,7 +786,8 @@
         } else if (res.status === "incorrect") {
           consecutiveMisses++;
           if (global.Sync) global.Sync.recordPracticeResult(prob.skill, false, res.misconceptionTag, false);
-          if (consecutiveMisses >= 3 && options.onRefresher) {
+          const ref = global.Engine && global.Engine.getRefresher ? global.Engine.getRefresher(prob.skill) : null;
+          if (consecutiveMisses >= 3 && options.onRefresher && ref && Array.isArray(ref.prereqs) && ref.prereqs.length > 0) {
             fb.append(el("button", {
               class: "btn btn-sm",
               type: "button",

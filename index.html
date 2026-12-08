@@ -1577,7 +1577,8 @@
           } else if (res.status === "incorrect") {
             state.practice.consecutiveMisses++;
             Sync.recordPracticeResult(prob.skill, false, res.misconceptionTag, false);
-            if (state.practice.consecutiveMisses >= 3) {
+            const ref = Engine.getRefresher(prob.skill);
+            if (state.practice.consecutiveMisses >= 3 && ref && Array.isArray(ref.prereqs) && ref.prereqs.length > 0) {
               const refLink = document.createElement("button");
               refLink.type = "button";
               refLink.id = "prac-refresher-link";
@@ -2166,7 +2167,7 @@
               <button id="m-save-pin" class="btn btn-sm btn-indigo" type="button">Update PIN</button>
             </div>
             <div id="m-settings-msg" style="margin-top:0.5rem;"></div>
-            <div class="muted" style="font-size:0.78rem; margin-top:0.75rem;">Offline Cache Version: <span id="m-sw-ver">pa-suite-v1.2.1</span></div>
+            <div class="muted" style="font-size:0.78rem; margin-top:0.75rem;">Offline Cache Version: <span id="m-sw-ver">pa-suite-v1.2.2</span></div>
           </div>
         `;
 
