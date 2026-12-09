@@ -24,9 +24,12 @@
   <div class="drill-shell">
     <!-- Compact Header -->
     <header class="drill-header">
-      <div id="drill-profile-pill" class="profile-pill profile-sisterA" aria-live="polite">
-        <span id="drill-profile-name">Learner 1</span>
-        <button id="drill-switch-btn" class="profile-switch-btn" type="button">Switch</button>
+      <div class="profile-menu-wrap">
+        <div id="drill-profile-pill" class="profile-pill profile-sisterA" aria-live="polite">
+          <span id="drill-profile-name">Learner</span>
+          <button id="drill-switch-btn" class="profile-switch-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Learner profile menu">&#9662;</button>
+        </div>
+        <div id="drill-profile-menu-dropdown" class="profile-menu-dropdown hidden" role="menu"></div>
       </div>
       <div style="display:flex; gap:0.35rem; align-items:center;">
         <button id="drill-sync-now-btn" class="btn btn-sm hidden" type="button" aria-label="Sync progress now">Sync Now</button>
@@ -198,10 +201,13 @@
 
       function updateProfileUi() {
         const meta = Sync.getMeta();
-        const pid = meta.activeProfile;
+        const ids = Sync.getProfileIds(meta);
+        const pid = meta.activeProfile || ids[0] || "";
         const pill = document.getElementById("drill-profile-pill");
-        pill.className = "profile-pill profile-" + pid;
-        document.getElementById("drill-profile-name").textContent = meta.profiles[pid].name;
+        const colorClass = pid === "sisterB" ? "profile-sisterB" : "profile-sisterA";
+        pill.className = "profile-pill " + colorClass + (pid ? "" : " hidden");
+        document.getElementById("drill-profile-name").textContent =
+          (pid && meta.profiles && meta.profiles[pid] && meta.profiles[pid].name) || "Learner";
         const syncNowBtn = document.getElementById("drill-sync-now-btn");
         if (syncNowBtn) {
           syncNowBtn.classList.toggle("hidden", !(meta.webhookUrl && meta.familyToken));
@@ -876,9 +882,130 @@
         drillModalDismissible = true;
       }
 
+      function enterDrillProfile(pid, forcePull) {
+        Sync.setActiveProfile(pid);
+        try { sessionStorage.setItem("pa_drill_picked_v1", "1"); } catch (_) {}
+        closeDrillModal();
+        updateProfileUi();
+        state.twinQueue = [];
+        state.skillId = pickNextLeitnerSkill();
+        populateSkillSelect();
+        loadProblem();
+        const pickedProf = Sync.getProfile(pid);
+        const totalReps = Object.values(pickedProf.skills || {}).reduce((sum, st) => sum + (Number(st && st.reps) || 0), 0);
+        Sync.pullRemoteState({ profileId: pid, force: Boolean(forcePull) || totalReps === 0 }).catch(() => {});
+      }
+
+      function showDrillFirstTimeNamePrompt(options = {}) {
+        const isAdding = Boolean(options.adding);
+        drillModalDismissible = Boolean(options.dismissible);
+        const backdrop = document.getElementById("drill-modal-backdrop");
+        const card = document.getElementById("drill-modal-card");
+        card.innerHTML = "";
+        card.className = "modal-card profile-picker-modal";
+        if (!drillModalDismissible) {
+          backdrop.classList.add("profile-picker-backdrop");
+        } else {
+          backdrop.classList.remove("profile-picker-backdrop");
+        }
+
+        const head = document.createElement("div");
+        head.className = "card-header";
+        head.style.marginBottom = "0.25rem";
+
+        const titleWrap = document.createElement("div");
+        const h1 = document.createElement("h2");
+        h1.textContent = isAdding ? "Add a Learner" : "Welcome to Prealgebra Drills";
+        h1.style.marginBottom = "0.2rem";
+        titleWrap.append(h1);
+        head.append(titleWrap);
+
+        if (drillModalDismissible) {
+          const closeBtn = document.createElement("button");
+          closeBtn.type = "button";
+          closeBtn.className = "btn btn-sm";
+          closeBtn.textContent = "Cancel";
+          closeBtn.addEventListener("click", closeDrillModal);
+          head.append(closeBtn);
+        }
+        card.append(head);
+
+        const wrap = document.createElement("form");
+        wrap.className = "profile-name-capture profile-sisterA";
+        wrap.noValidate = true;
+
+        const avatar = document.createElement("span");
+        avatar.className = "profile-picker-avatar";
+        avatar.setAttribute("aria-hidden", "true");
+        avatar.textContent = "PA";
+
+        const h2 = document.createElement("h2");
+        h2.textContent = "What's your first name?";
+        h2.style.margin = "0.35rem 0 0.15rem";
+
+        const note = document.createElement("p");
+        note.className = "muted";
+        note.style.margin = "0 0 0.85rem";
+        note.textContent = isAdding
+          ? "Creates a separate profile on this device."
+          : "This keeps your drill progress separate.";
+
+        const input = document.createElement("input");
+        input.type = "text";
+        input.className = "input input-text profile-name-input";
+        input.maxLength = 24;
+        input.placeholder = "First name";
+        input.autocomplete = "given-name";
+        input.setAttribute("aria-label", "First name");
+
+        const errEl = document.createElement("div");
+        errEl.className = "feedback feedback-incorrect hidden";
+        errEl.style.width = "100%";
+        errEl.style.marginTop = "0.5rem";
+
+        const actions = document.createElement("div");
+        actions.className = "profile-name-actions";
+
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "submit";
+        saveBtn.className = "btn btn-primary";
+        saveBtn.textContent = isAdding ? "Add & Start Studying" : "Start Studying";
+
+        actions.append(saveBtn);
+        wrap.append(avatar, h2, note, input, errEl, actions);
+        card.append(wrap);
+
+        input.addEventListener("input", () => {
+          const val = input.value.trim();
+          avatar.textContent = val ? val.charAt(0).toUpperCase() : "PA";
+          if (!errEl.classList.contains("hidden")) errEl.classList.add("hidden");
+        });
+
+        wrap.addEventListener("submit", (e) => {
+          e.preventDefault();
+          const trimmed = input.value.trim().slice(0, 24);
+          if (!trimmed || Sync.isDefaultProfileName(trimmed)) {
+            errEl.textContent = "Please enter your first name.";
+            errEl.classList.remove("hidden");
+            input.focus();
+            return;
+          }
+          const created = Sync.createProfile(trimmed);
+          Sync.completeOnboarding(created.profileId);
+          enterDrillProfile(created.profileId, true);
+        });
+
+        backdrop.classList.remove("hidden");
+        setTimeout(() => input.focus(), 0);
+      }
+
       function showDrillProfilePicker(options = {}) {
-        // Reads ONLY pa_meta_v1.profiles.{sisterA|sisterB}.name — never pa_profile_*
         const meta = Sync.getMeta();
+        const ids = Sync.getProfileIds(meta);
+        if (ids.length === 0) {
+          showDrillFirstTimeNamePrompt(options);
+          return;
+        }
         drillModalDismissible = Boolean(options.dismissible);
         const backdrop = document.getElementById("drill-modal-backdrop");
         const card = document.getElementById("drill-modal-card");
@@ -914,24 +1041,11 @@
         const grid = document.createElement("div");
         grid.className = "profile-picker-grid";
 
-        function enterDrillProfile(pid, forcePull) {
-          Sync.setActiveProfile(pid);
-          try { sessionStorage.setItem("pa_drill_picked_v1", "1"); } catch (_) {}
-          closeDrillModal();
-          updateProfileUi();
-          state.twinQueue = [];
-          state.skillId = pickNextLeitnerSkill();
-          populateSkillSelect();
-          loadProblem();
-          const pickedProf = Sync.getProfile(pid);
-          const totalReps = Object.values(pickedProf.skills || {}).reduce((sum, st) => sum + (Number(st && st.reps) || 0), 0);
-          Sync.pullRemoteState({ profileId: pid, force: Boolean(forcePull) || totalReps === 0 }).catch(() => {});
-        }
-
         function showDrillNameCaptureStep(pid, idx) {
           card.innerHTML = "";
           const wrap = document.createElement("form");
-          wrap.className = `profile-name-capture profile-${pid}`;
+          const colorClass = pid === "sisterB" ? "profile-sisterB" : "profile-sisterA";
+          wrap.className = `profile-name-capture ${colorClass}`;
           wrap.noValidate = true;
 
           const avatar = document.createElement("span");
@@ -973,7 +1087,7 @@
           const saveBtn = document.createElement("button");
           saveBtn.type = "submit";
           saveBtn.className = "btn btn-primary";
-          saveBtn.textContent = "Save & Start";
+          saveBtn.textContent = "Start Studying";
 
           actions.append(backBtn, saveBtn);
           wrap.append(avatar, h2, note, input, errEl, actions);
@@ -994,7 +1108,8 @@
               input.focus();
               return;
             }
-            Sync.updateProfileNames(pid === "sisterA" ? trimmed : null, pid === "sisterB" ? trimmed : null);
+            Sync.updateProfileName(pid, trimmed);
+            Sync.completeOnboarding(pid);
             avatar.textContent = trimmed.charAt(0).toUpperCase();
             Sync.setActiveProfile(pid);
             updateProfileUi();
@@ -1004,15 +1119,16 @@
           setTimeout(() => input.focus(), 0);
         }
 
-        ["sisterA", "sisterB"].forEach((pid, idx) => {
+        ids.forEach((pid, idx) => {
           const rawName = (meta.profiles && meta.profiles[pid] && meta.profiles[pid].name) || "";
           const isDefaultName = Sync.isDefaultProfileName(rawName);
           const name = rawName.trim() || `Learner ${idx + 1}`;
           const initial = name.charAt(0).toUpperCase() || String(idx + 1);
+          const colorClass = pid === "sisterB" ? "profile-sisterB" : "profile-sisterA";
 
           const cardBtn = document.createElement("button");
           cardBtn.type = "button";
-          cardBtn.className = `profile-picker-card profile-${pid}`;
+          cardBtn.className = `profile-picker-card ${colorClass}`;
           cardBtn.setAttribute("data-profile-pick", pid);
 
           const avatar = document.createElement("span");
@@ -1040,6 +1156,19 @@
         });
 
         card.append(grid);
+
+        const footerActions = document.createElement("div");
+        footerActions.style.cssText = "display:flex; justify-content:center; margin-top:0.85rem;";
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "btn btn-sm btn-ghost";
+        addBtn.textContent = "+ Add Learner";
+        addBtn.addEventListener("click", () => {
+          showDrillFirstTimeNamePrompt({ dismissible: true, adding: true });
+        });
+        footerActions.append(addBtn);
+        card.append(footerActions);
+
         backdrop.classList.remove("hidden");
       }
 
@@ -1078,8 +1207,82 @@
         updateThemeUi();
       });
 
-      document.getElementById("drill-switch-btn").addEventListener("click", () => {
-        showDrillProfilePicker({ dismissible: true });
+      const drillMenuDropdown = document.getElementById("drill-profile-menu-dropdown");
+      const drillSwitchBtn = document.getElementById("drill-switch-btn");
+
+      function closeDrillProfileMenu() {
+        if (drillMenuDropdown) drillMenuDropdown.classList.add("hidden");
+        if (drillSwitchBtn) drillSwitchBtn.setAttribute("aria-expanded", "false");
+      }
+
+      function renderDrillProfileMenu() {
+        if (!drillMenuDropdown) return;
+        const meta = Sync.getMeta();
+        const ids = Sync.getProfileIds(meta);
+        drillMenuDropdown.innerHTML = "";
+
+        ids.forEach((pid) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.role = "menuitem";
+          const isActive = pid === meta.activeProfile;
+          btn.className = "profile-menu-item" + (isActive ? " is-active" : "");
+          const nameSpan = document.createElement("span");
+          nameSpan.textContent = (meta.profiles[pid] && meta.profiles[pid].name) || pid;
+          btn.append(nameSpan);
+          if (isActive) {
+            const check = document.createElement("span");
+            check.textContent = "✓";
+            check.setAttribute("aria-hidden", "true");
+            btn.append(check);
+          }
+          btn.addEventListener("click", () => {
+            closeDrillProfileMenu();
+            if (!isActive) enterDrillProfile(pid, false);
+          });
+          drillMenuDropdown.append(btn);
+        });
+
+        if (ids.length > 0) {
+          const div = document.createElement("div");
+          div.className = "profile-menu-divider";
+          drillMenuDropdown.append(div);
+        }
+
+        const addSwitchBtn = document.createElement("button");
+        addSwitchBtn.type = "button";
+        addSwitchBtn.role = "menuitem";
+        addSwitchBtn.className = "profile-menu-item profile-menu-action";
+        addSwitchBtn.textContent = "+ Add / Switch Learner";
+        addSwitchBtn.addEventListener("click", () => {
+          closeDrillProfileMenu();
+          if (ids.length <= 1) {
+            showDrillFirstTimeNamePrompt({ dismissible: true, adding: true });
+          } else {
+            showDrillProfilePicker({ dismissible: true });
+          }
+        });
+        drillMenuDropdown.append(addSwitchBtn);
+      }
+
+      if (drillSwitchBtn) {
+        drillSwitchBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const isOpen = drillMenuDropdown && !drillMenuDropdown.classList.contains("hidden");
+          if (isOpen) {
+            closeDrillProfileMenu();
+          } else {
+            renderDrillProfileMenu();
+            drillMenuDropdown.classList.remove("hidden");
+            drillSwitchBtn.setAttribute("aria-expanded", "true");
+          }
+        });
+      }
+
+      document.addEventListener("click", (e) => {
+        if (drillMenuDropdown && !drillMenuDropdown.classList.contains("hidden")) {
+          if (!e.target.closest(".profile-menu-wrap")) closeDrillProfileMenu();
+        }
       });
 
       document.getElementById("drill-sync-btn").addEventListener("click", openSyncModal);
@@ -1368,18 +1571,45 @@
           document.getElementById("install-callout").classList.remove("hidden");
         }
       }
+      if (initRes.learnerId) {
+        try { sessionStorage.setItem("pa_drill_picked_v1", "1"); } catch (_) {}
+      }
 
-      state.skillId = pickNextLeitnerSkill();
-      populateSkillSelect();
-      loadProblem();
-      let drillPicked = false;
-      try { drillPicked = sessionStorage.getItem("pa_drill_picked_v1") === "1"; } catch (_) {}
-      if (!drillPicked) {
-        showDrillProfilePicker({ dismissible: false });
-      } else if (typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(() => setTimeout(() => Sync.pullRemoteState().catch(() => {}), 0));
+      const drillProfileIds = Sync.getProfileIds();
+      if (drillProfileIds.length === 0) {
+        state.skillId = pickNextLeitnerSkill();
+        populateSkillSelect();
+        loadProblem();
+        showDrillFirstTimeNamePrompt({ dismissible: false });
+      } else if (drillProfileIds.length === 1) {
+        Sync.setActiveProfile(drillProfileIds[0]);
+        try { sessionStorage.setItem("pa_drill_picked_v1", "1"); } catch (_) {}
+        updateProfileUi();
+        state.skillId = pickNextLeitnerSkill();
+        populateSkillSelect();
+        loadProblem();
+        if (initRes.syncConnected) {
+          Sync.pullRemoteState({ force: true }).catch(() => {});
+        } else if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(() => setTimeout(() => Sync.pullRemoteState().catch(() => {}), 0));
+        } else {
+          setTimeout(() => Sync.pullRemoteState().catch(() => {}), 0);
+        }
       } else {
-        setTimeout(() => Sync.pullRemoteState().catch(() => {}), 0);
+        state.skillId = pickNextLeitnerSkill();
+        populateSkillSelect();
+        loadProblem();
+        let drillPicked = false;
+        try { drillPicked = sessionStorage.getItem("pa_drill_picked_v1") === "1"; } catch (_) {}
+        if (!drillPicked && !initRes.learnerId) {
+          showDrillProfilePicker({ dismissible: false });
+        } else if (initRes.syncConnected) {
+          Sync.pullRemoteState({ force: true }).catch(() => {});
+        } else if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(() => setTimeout(() => Sync.pullRemoteState().catch(() => {}), 0));
+        } else {
+          setTimeout(() => Sync.pullRemoteState().catch(() => {}), 0);
+        }
       }
     })();
   </script>

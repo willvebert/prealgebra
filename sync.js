@@ -95,17 +95,14 @@
   function defaultMeta() {
     return {
       version: 1,
-      activeProfile: "sisterA",
-      profiles: {
-        sisterA: { name: "Learner 1", currentUnit: 0, weeklyGoal: "Finish Unit 0 Skill Check & Unit 1" },
-        sisterB: { name: "Learner 2", currentUnit: 0, weeklyGoal: "Finish Unit 0 Skill Check & Unit 1" }
-      },
+      activeProfile: "",
+      profiles: {},
       checkinDay: "Sunday",
       webhookUrl: "",
       familyToken: "",
       mentorPinHash: syncPinHash(DEFAULT_PIN),
       nudgeMinutes: 35,
-      scratchpadOpen: { sisterA: false, sisterB: false }
+      scratchpadOpen: {}
     };
   }
 
@@ -140,6 +137,15 @@
     try {
       const parsed = JSON.parse(raw);
       const merged = Object.assign(defaultMeta(), parsed);
+      if (!merged.profiles || typeof merged.profiles !== "object" || Array.isArray(merged.profiles)) {
+        merged.profiles = {};
+      }
+      const ids = Object.keys(merged.profiles).filter((k) => Boolean(merged.profiles[k]));
+      if (ids.length > 0 && (!merged.activeProfile || !merged.profiles[merged.activeProfile])) {
+        merged.activeProfile = ids[0];
+      } else if (ids.length === 0) {
+        merged.activeProfile = "";
+      }
       if (merged.mentorPinHash === syncPinHash("2026")) {
         merged.mentorPinHash = syncPinHash(DEFAULT_PIN);
         saveMeta(merged);
@@ -150,6 +156,16 @@
       saveMeta(m);
       return m;
     }
+  }
+
+  function getProfileIds(metaObj) {
+    const meta = metaObj || getMeta();
+    if (!meta.profiles || typeof meta.profiles !== "object") return [];
+    return Object.keys(meta.profiles).filter((k) => Boolean(meta.profiles[k]));
+  }
+
+  function hasProfiles() {
+    return getProfileIds().length > 0;
   }
 
   function saveMeta(meta) {
@@ -203,7 +219,12 @@
   }
 
   function getProfile(profileId) {
-    const id = profileId || getMeta().activeProfile;
+    const meta = getMeta();
+    const ids = getProfileIds(meta);
+    const id = profileId || meta.activeProfile || ids[0] || "";
+    if (!id) {
+      return defaultProfile("sisterA");
+    }
     const raw = getLS().getItem(profileKey(id));
     let prof;
     if (!raw) {
@@ -238,15 +259,18 @@
   }
 
   function setActiveProfile(profileId) {
-    if (profileId !== "sisterA" && profileId !== "sisterB") return getMeta();
     const meta = getMeta();
+    if (!meta.profiles || !meta.profiles[profileId]) return meta;
     meta.activeProfile = profileId;
     return saveMeta(meta);
   }
 
   function switchProfile() {
     const meta = getMeta();
-    const next = meta.activeProfile === "sisterA" ? "sisterB" : "sisterA";
+    const ids = getProfileIds(meta);
+    if (ids.length < 2) return meta;
+    const idx = ids.indexOf(meta.activeProfile);
+    const next = ids[(idx + 1) % ids.length];
     return setActiveProfile(next);
   }
 
@@ -255,10 +279,77 @@
     return !trimmed || trimmed === "Learner 1" || trimmed === "Learner 2" || trimmed === "Sister A" || trimmed === "Sister B";
   }
 
+  function createProfile(name, preferredId) {
+    const trimmed = String(name || "").trim().slice(0, 24);
+    if (!trimmed || isDefaultProfileName(trimmed)) {
+      throw new Error("Please enter your first name.");
+    }
+    const meta = getMeta();
+    if (!meta.profiles || typeof meta.profiles !== "object") meta.profiles = {};
+    let pid = "";
+    if (preferredId && !meta.profiles[preferredId]) {
+      pid = preferredId;
+    } else if (!meta.profiles.sisterA) {
+      pid = "sisterA";
+    } else if (!meta.profiles.sisterB) {
+      pid = "sisterB";
+    } else {
+      let n = Object.keys(meta.profiles).length + 1;
+      while (meta.profiles[`learner_${n}`]) n += 1;
+      pid = `learner_${n}`;
+    }
+    meta.profiles[pid] = {
+      name: trimmed,
+      currentUnit: 0,
+      weeklyGoal: "Finish Unit 0 Skill Check & Unit 1"
+    };
+    meta.activeProfile = pid;
+    if (!meta.scratchpadOpen || typeof meta.scratchpadOpen !== "object") {
+      meta.scratchpadOpen = {};
+    }
+    meta.scratchpadOpen[pid] = false;
+    saveMeta(meta);
+    const prof = getProfile(pid);
+    return { profileId: pid, meta, profile: prof };
+  }
+
+  function ensureLearnerProfile(name) {
+    const trimmed = String(name || "").trim().slice(0, 24);
+    if (!trimmed) return null;
+    const meta = getMeta();
+    if (!meta.profiles || typeof meta.profiles !== "object") meta.profiles = {};
+    const ids = getProfileIds(meta);
+    const matchId = ids.find((id) => String(meta.profiles[id].name || "").trim().toLowerCase() === trimmed.toLowerCase());
+    if (matchId) {
+      meta.profiles[matchId].name = trimmed;
+      meta.activeProfile = matchId;
+      saveMeta(meta);
+      return matchId;
+    }
+    if (ids.length === 1 && isDefaultProfileName(meta.profiles[ids[0]].name)) {
+      meta.profiles[ids[0]].name = trimmed;
+      meta.activeProfile = ids[0];
+      saveMeta(meta);
+      return ids[0];
+    }
+    const created = createProfile(trimmed);
+    return created.profileId;
+  }
+
+  function updateProfileName(profileId, name) {
+    const meta = getMeta();
+    const trimmed = String(name || "").trim().slice(0, 24);
+    if (trimmed && meta.profiles && meta.profiles[profileId]) {
+      meta.profiles[profileId].name = trimmed;
+      return saveMeta(meta);
+    }
+    return meta;
+  }
+
   function updateProfileNames(nameA, nameB) {
     const meta = getMeta();
-    if (nameA && String(nameA).trim()) meta.profiles.sisterA.name = String(nameA).trim().slice(0, 24);
-    if (nameB && String(nameB).trim()) meta.profiles.sisterB.name = String(nameB).trim().slice(0, 24);
+    if (nameA && String(nameA).trim() && meta.profiles.sisterA) meta.profiles.sisterA.name = String(nameA).trim().slice(0, 24);
+    if (nameB && String(nameB).trim() && meta.profiles.sisterB) meta.profiles.sisterB.name = String(nameB).trim().slice(0, 24);
     return saveMeta(meta);
   }
 
@@ -968,13 +1059,14 @@
     }
   }
 
-  function buildSetupLinks(webhookUrl, token) {
+  function buildSetupLinks(webhookUrl, token, learnerName) {
     if (!isValidWebhookUrl(webhookUrl)) {
       throw new Error("Webhook URL must be an https://script.google.com/macros/s/.../exec endpoint.");
     }
     const encoded = base64UrlEncode(webhookUrl.trim());
     const tok = encodeURIComponent(String(token || "").trim());
-    const qs = `?sync=${encoded}${tok ? `&token=${tok}` : ""}`;
+    const lrn = encodeURIComponent(String(learnerName || "").trim().slice(0, 24));
+    const qs = `?sync=${encoded}${tok ? `&token=${tok}` : ""}${lrn ? `&learner=${lrn}` : ""}`;
     const base = getBaseUrl();
     return {
       desktopUrl: `${base}index.html${qs}`,
@@ -988,17 +1080,23 @@
     if (meta.webhookUrl && isValidWebhookUrl(meta.webhookUrl)) {
       const encoded = base64UrlEncode(meta.webhookUrl);
       const tok = encodeURIComponent(meta.familyToken || "");
-      return `${base}drill.html?sync=${encoded}${tok ? `&token=${tok}` : ""}`;
+      const pid = meta.activeProfile;
+      const activeName = pid && meta.profiles && meta.profiles[pid] ? String(meta.profiles[pid].name || "").trim() : "";
+      const lrn = activeName && !isDefaultProfileName(activeName) ? encodeURIComponent(activeName) : "";
+      return `${base}drill.html?sync=${encoded}${tok ? `&token=${tok}` : ""}${lrn ? `&learner=${lrn}` : ""}`;
     }
     return `${base}drill.html`;
   }
 
   function initFromQuery() {
-    if (typeof window === "undefined" || !window.location) return { syncConnected: false, review: null };
+    if (typeof window === "undefined" || !window.location) return { syncConnected: false, learnerId: null, review: null };
     const params = new URLSearchParams(window.location.search);
     let syncConnected = false;
+    let learnerId = null;
 
     const syncParam = params.get("sync");
+    const learnerParam = params.get("learner");
+
     if (syncParam) {
       try {
         const decoded = base64UrlDecode(syncParam);
@@ -1012,13 +1110,22 @@
       } catch (_) {
         // ignore invalid sync param
       }
-      if (window.history && typeof window.history.replaceState === "function") {
-        window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
+    if (learnerParam && learnerParam.trim()) {
+      try {
+        learnerId = ensureLearnerProfile(learnerParam);
+      } catch (_) {
+        // ignore invalid learner param
       }
     }
 
+    if ((syncParam || learnerParam) && window.history && typeof window.history.replaceState === "function") {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
     const review = parseReviewQuery(window.location.search);
-    return { syncConnected, review };
+    return { syncConnected, learnerId, review };
   }
 
   // Offline Queue & CORS-Safe POST
@@ -1412,26 +1519,36 @@
 
   // Full .json Desktop Backup
   function exportJsonBackup() {
-    return JSON.stringify(
-      {
-        exportedAt: new Date().toISOString(),
-        meta: getMeta(),
-        sisterA: getProfile("sisterA"),
-        sisterB: getProfile("sisterB")
-      },
-      null,
-      2
-    );
+    const meta = getMeta();
+    const ids = getProfileIds(meta);
+    const profiles = {};
+    ids.forEach((pid) => {
+      profiles[pid] = getProfile(pid);
+    });
+    const out = {
+      exportedAt: new Date().toISOString(),
+      meta,
+      profiles
+    };
+    if (profiles.sisterA) out.sisterA = profiles.sisterA;
+    if (profiles.sisterB) out.sisterB = profiles.sisterB;
+    return JSON.stringify(out, null, 2);
   }
 
   function importJsonBackup(jsonStr) {
     const data = JSON.parse(jsonStr);
-    if (!data || !data.meta || !data.sisterA || !data.sisterB) {
+    if (!data || !data.meta) {
       throw new Error("Invalid Prealgebra backup JSON.");
     }
     saveMeta(data.meta);
-    saveProfile(data.sisterA);
-    saveProfile(data.sisterB);
+    if (data.profiles && typeof data.profiles === "object") {
+      Object.values(data.profiles).forEach((p) => {
+        if (p && p.profileId) saveProfile(p);
+      });
+    } else {
+      if (data.sisterA) saveProfile(data.sisterA);
+      if (data.sisterB) saveProfile(data.sisterB);
+    }
     return true;
   }
 
@@ -1445,6 +1562,8 @@
     DEFAULT_PIN,
     getMeta,
     saveMeta,
+    getProfileIds,
+    hasProfiles,
     getNudgeMinutes,
     setNudgeMinutes,
     getScratchpadOpen,
@@ -1454,6 +1573,9 @@
     setActiveProfile,
     switchProfile,
     isDefaultProfileName,
+    createProfile,
+    ensureLearnerProfile,
+    updateProfileName,
     updateProfileNames,
     completeOnboarding,
     needsOnboarding,

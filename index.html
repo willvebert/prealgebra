@@ -31,9 +31,12 @@
         <span class="brand-mark" aria-hidden="true">PA</span>
         <span>Prealgebra Study Desk</span>
       </div>
-      <div id="profile-pill" class="profile-pill profile-sisterA" aria-live="polite">
-        <span id="profile-pill-name">Learner 1</span>
-        <button id="btn-switch-profile" class="profile-switch-btn" type="button">Switch</button>
+      <div class="profile-menu-wrap">
+        <div id="profile-pill" class="profile-pill profile-sisterA" aria-live="polite">
+          <span id="profile-pill-name">Learner</span>
+          <button id="btn-switch-profile" class="profile-switch-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Learner profile menu">&#9662;</button>
+        </div>
+        <div id="profile-menu-dropdown" class="profile-menu-dropdown hidden" role="menu"></div>
       </div>
     </div>
 
@@ -304,11 +307,14 @@
 
       function updateHeaderAndSidebar() {
         const meta = Sync.getMeta();
+        const ids = Sync.getProfileIds(meta);
         const prof = Sync.getProfile();
-        const pid = meta.activeProfile;
+        const pid = meta.activeProfile || ids[0] || "";
         const pill = document.getElementById("profile-pill");
-        pill.className = "profile-pill profile-" + pid;
-        document.getElementById("profile-pill-name").textContent = meta.profiles[pid].name;
+        const colorClass = pid === "sisterB" ? "profile-sisterB" : "profile-sisterA";
+        pill.className = "profile-pill " + colorClass + (pid ? "" : " hidden");
+        document.getElementById("profile-pill-name").textContent =
+          (pid && meta.profiles && meta.profiles[pid] && meta.profiles[pid].name) || "Learner";
 
         const syncNowBtn = document.getElementById("btn-sync-now");
         if (syncNowBtn) {
@@ -377,12 +383,140 @@
       }
 
       // =====================================================================
-      // MODULE B1: ZERO-STATS LAUNCH SCREEN (Anti-Comparison Guardrail)
+      // MODULE B1: SINGLE-PROFILE FIRST-RUN & ZERO-STATS LAUNCH PICKER
       // =====================================================================
 
+      function enterPickedProfile(pid, forcePull) {
+        Sync.setActiveProfile(pid);
+        try { sessionStorage.setItem("pa_session_picked_v1", "1"); } catch (_) {}
+        state.practice.problem = null;
+        state.practice.scratchpadLines = [];
+        state.practice.scratchpadFeedback = null;
+        state.practice.twinQueue = [];
+        state.warmup.queue = [];
+        state.assessWatchoutDismissedKey = null;
+        resetSessionTimer();
+        closeModal();
+        updateHeaderAndSidebar();
+        renderApp();
+        const pickedProf = Sync.getProfile(pid);
+        const totalReps = Object.values(pickedProf.skills || {}).reduce((sum, st) => sum + (Number(st && st.reps) || 0), 0);
+        scheduleBackgroundPull({ profileId: pid, force: Boolean(forcePull) || totalReps === 0 });
+      }
+
+      function showFirstTimeNamePrompt(options = {}) {
+        const isAdding = Boolean(options.adding);
+        modalDismissible = Boolean(options.dismissible);
+        modalCard.innerHTML = "";
+        modalCard.className = "modal-card profile-picker-modal";
+        if (!modalDismissible) {
+          modalBackdrop.classList.add("profile-picker-backdrop");
+        } else {
+          modalBackdrop.classList.remove("profile-picker-backdrop");
+        }
+
+        const head = document.createElement("div");
+        head.className = "card-header";
+        head.style.marginBottom = "0.25rem";
+
+        const titleWrap = document.createElement("div");
+        const h1 = document.createElement("h1");
+        h1.textContent = isAdding ? "Add a Learner" : "Welcome to Prealgebra";
+        h1.style.marginBottom = "0.2rem";
+        titleWrap.append(h1);
+        head.append(titleWrap);
+
+        if (modalDismissible) {
+          const closeBtn = document.createElement("button");
+          closeBtn.type = "button";
+          closeBtn.className = "btn btn-sm";
+          closeBtn.textContent = "Cancel";
+          closeBtn.addEventListener("click", closeModal);
+          head.append(closeBtn);
+        }
+        modalCard.append(head);
+
+        const wrap = document.createElement("form");
+        wrap.className = "profile-name-capture profile-sisterA";
+        wrap.noValidate = true;
+
+        const avatar = document.createElement("span");
+        avatar.className = "profile-picker-avatar";
+        avatar.setAttribute("aria-hidden", "true");
+        avatar.textContent = "PA";
+
+        const h2 = document.createElement("h2");
+        h2.textContent = "What's your first name?";
+        h2.style.margin = "0.35rem 0 0.15rem";
+
+        const note = document.createElement("p");
+        note.className = "muted";
+        note.style.margin = "0 0 0.85rem";
+        note.textContent = isAdding
+          ? "Creates a separate profile on this browser."
+          : "This saves your progress and syncs with your check-ins.";
+
+        const input = document.createElement("input");
+        input.type = "text";
+        input.className = "input input-text profile-name-input";
+        input.maxLength = 24;
+        input.placeholder = "First name";
+        input.autocomplete = "given-name";
+        input.setAttribute("aria-label", "First name");
+
+        const errEl = document.createElement("div");
+        errEl.className = "feedback feedback-incorrect hidden";
+        errEl.style.width = "100%";
+        errEl.style.marginTop = "0.5rem";
+
+        const actions = document.createElement("div");
+        actions.className = "profile-name-actions";
+
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "submit";
+        saveBtn.className = "btn btn-primary";
+        saveBtn.textContent = isAdding ? "Add & Start Studying" : "Start Studying";
+
+        actions.append(saveBtn);
+        wrap.append(avatar, h2, note, input, errEl, actions);
+        modalCard.append(wrap);
+
+        input.addEventListener("input", () => {
+          const val = input.value.trim();
+          avatar.textContent = val ? val.charAt(0).toUpperCase() : "PA";
+          if (!errEl.classList.contains("hidden")) errEl.classList.add("hidden");
+        });
+
+        wrap.addEventListener("submit", (e) => {
+          e.preventDefault();
+          const trimmed = input.value.trim().slice(0, 24);
+          if (!trimmed || Sync.isDefaultProfileName(trimmed)) {
+            errEl.textContent = "Please enter your first name.";
+            errEl.classList.remove("hidden");
+            input.focus();
+            return;
+          }
+          const created = Sync.createProfile(trimmed);
+          Sync.completeOnboarding(created.profileId);
+          state.view = "today";
+          enterPickedProfile(created.profileId, true);
+          const freshMeta = Sync.getMeta();
+          if (freshMeta.webhookUrl && freshMeta.familyToken) {
+            Sync.pullRemoteState({ profileId: created.profileId, force: true }).catch(() => {});
+          }
+        });
+
+        modalBackdrop.classList.remove("hidden");
+        setTimeout(() => input.focus(), 0);
+      }
+
       function showProfilePicker(options = {}) {
-        // Reads ONLY pa_meta_v1.profiles.{sisterA|sisterB}.name — never pa_profile_*
         const meta = Sync.getMeta();
+        const ids = Sync.getProfileIds(meta);
+        if (ids.length === 0) {
+          showFirstTimeNamePrompt(options);
+          return;
+        }
         modalDismissible = Boolean(options.dismissible);
         modalCard.innerHTML = "";
         modalCard.className = "modal-card profile-picker-modal";
@@ -416,31 +550,11 @@
         const grid = document.createElement("div");
         grid.className = "profile-picker-grid";
 
-        function enterPickedProfile(pid, forcePull) {
-          Sync.setActiveProfile(pid);
-          try { sessionStorage.setItem("pa_session_picked_v1", "1"); } catch (_) {}
-          state.practice.problem = null;
-          state.practice.scratchpadLines = [];
-          state.practice.scratchpadFeedback = null;
-          state.practice.twinQueue = [];
-          state.warmup.queue = [];
-          state.assessWatchoutDismissedKey = null;
-          resetSessionTimer();
-          closeModal();
-          updateHeaderAndSidebar();
-          renderApp();
-          const pickedProf = Sync.getProfile(pid);
-          const totalReps = Object.values(pickedProf.skills || {}).reduce((sum, st) => sum + (Number(st && st.reps) || 0), 0);
-          if (Sync.needsOnboarding()) {
-            showOnboardingModal();
-          }
-          scheduleBackgroundPull({ profileId: pid, force: Boolean(forcePull) || totalReps === 0 });
-        }
-
         function showNameCaptureStep(pid, idx) {
           modalCard.innerHTML = "";
           const wrap = document.createElement("form");
-          wrap.className = `profile-name-capture profile-${pid}`;
+          const colorClass = pid === "sisterB" ? "profile-sisterB" : "profile-sisterA";
+          wrap.className = `profile-name-capture ${colorClass}`;
           wrap.noValidate = true;
 
           const avatar = document.createElement("span");
@@ -482,7 +596,7 @@
           const saveBtn = document.createElement("button");
           saveBtn.type = "submit";
           saveBtn.className = "btn btn-primary";
-          saveBtn.textContent = "Save & Start";
+          saveBtn.textContent = "Start Studying";
 
           actions.append(backBtn, saveBtn);
           wrap.append(avatar, h2, note, input, errEl, actions);
@@ -503,7 +617,8 @@
               input.focus();
               return;
             }
-            Sync.updateProfileNames(pid === "sisterA" ? trimmed : null, pid === "sisterB" ? trimmed : null);
+            Sync.updateProfileName(pid, trimmed);
+            Sync.completeOnboarding(pid);
             avatar.textContent = trimmed.charAt(0).toUpperCase();
             Sync.setActiveProfile(pid);
             updateHeaderAndSidebar();
@@ -517,15 +632,16 @@
           setTimeout(() => input.focus(), 0);
         }
 
-        ["sisterA", "sisterB"].forEach((pid, idx) => {
+        ids.forEach((pid, idx) => {
           const rawName = (meta.profiles && meta.profiles[pid] && meta.profiles[pid].name) || "";
           const isDefaultName = Sync.isDefaultProfileName(rawName);
           const name = rawName.trim() || `Learner ${idx + 1}`;
           const initial = name.charAt(0).toUpperCase() || String(idx + 1);
+          const colorClass = pid === "sisterB" ? "profile-sisterB" : "profile-sisterA";
 
           const cardBtn = document.createElement("button");
           cardBtn.type = "button";
-          cardBtn.className = `profile-picker-card profile-${pid}`;
+          cardBtn.className = `profile-picker-card ${colorClass}`;
           cardBtn.setAttribute("data-profile-pick", pid);
 
           const avatar = document.createElement("span");
@@ -553,6 +669,19 @@
         });
 
         modalCard.append(grid);
+
+        const footerActions = document.createElement("div");
+        footerActions.style.cssText = "display:flex; justify-content:center; margin-top:0.85rem;";
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "btn btn-sm btn-ghost";
+        addBtn.textContent = "+ Add Learner";
+        addBtn.addEventListener("click", () => {
+          showFirstTimeNamePrompt({ dismissible: true, adding: true });
+        });
+        footerActions.append(addBtn);
+        modalCard.append(footerActions);
+
         modalBackdrop.classList.remove("hidden");
       }
 
@@ -664,10 +793,7 @@
 
           let resolvedNote = String(reviewObj.note || "").trim();
           if (!resolvedNote) {
-            const allLocalPins = [
-              ...(Sync.getProfile("sisterA").pins || []),
-              ...(Sync.getProfile("sisterB").pins || [])
-            ];
+            const allLocalPins = Sync.getProfileIds().flatMap((pid) => Sync.getProfile(pid).pins || []);
             const matchedPin = allLocalPins.find(
               (p) => p && p.skill === reviewObj.skill && Number(p.seed) === Number(reviewObj.seed) && String(p.note || "").trim() !== ""
             );
@@ -4536,13 +4662,10 @@
             </div>
             <button id="rm-close-btn" class="btn btn-sm" type="button" aria-label="Close">Close</button>
           </div>
-          ${showLearnerPicker ? `
+          ${showLearnerPicker && Sync.getProfileIds(meta).length > 1 ? `
             <div class="answer-row" style="margin-bottom:0.85rem;">
               <label for="rm-learner-select" style="font-weight:600; font-size:0.9rem;">Learner:</label>
-              <select id="rm-learner-select" class="input">
-                <option value="sisterA"></option>
-                <option value="sisterB"></option>
-              </select>
+              <select id="rm-learner-select" class="input"></select>
             </div>
           ` : ""}
           <div class="roadmap-choice-group" role="radiogroup" aria-label="Roadmap Print Mode">
@@ -4572,13 +4695,17 @@
           const name = (meta.profiles && meta.profiles[selectedPid] && meta.profiles[selectedPid].name) || "Learner";
           if (learnerLabelEl) learnerLabelEl.textContent = name;
         };
-        if (showLearnerPicker) {
-          const sel = document.getElementById("rm-learner-select");
-          sel.options[0].textContent = meta.profiles.sisterA.name;
-          sel.options[1].textContent = meta.profiles.sisterB.name;
-          sel.value = selectedPid;
-          sel.addEventListener("change", () => {
-            selectedPid = sel.value;
+        const rmSel = document.getElementById("rm-learner-select");
+        if (rmSel) {
+          Sync.getProfileIds(meta).forEach((pid) => {
+            const opt = document.createElement("option");
+            opt.value = pid;
+            opt.textContent = (meta.profiles[pid] && meta.profiles[pid].name) || pid;
+            rmSel.append(opt);
+          });
+          rmSel.value = selectedPid;
+          rmSel.addEventListener("change", () => {
+            selectedPid = rmSel.value;
             updateLearnerLabel();
           });
         }
@@ -4819,10 +4946,7 @@
         }
 
         const meta = Sync.getMeta();
-        const pA = Sync.getProfile("sisterA");
-        const pB = Sync.getProfile("sisterB");
-        const codeA = Sync.exportCode("sisterA");
-        const codeB = Sync.exportCode("sisterB");
+        const profileIds = Sync.getProfileIds(meta);
 
         const summarize = (p, label) => {
           const mastered = Object.values(p.skills).filter((s) => s.status === "mastered").length;
@@ -4833,9 +4957,39 @@
           </div>`;
         };
 
-        const allPins = [...pA.pins.map((x) => ({ ...x, who: meta.profiles.sisterA.name })), ...pB.pins.map((x) => ({ ...x, who: meta.profiles.sisterB.name }))]
+        const summaryCardsHtml = profileIds
+          .map((pid) => summarize(Sync.getProfile(pid), (meta.profiles[pid] && meta.profiles[pid].name) || pid))
+          .join("");
+
+        const allPins = profileIds
+          .flatMap((pid) => {
+            const p = Sync.getProfile(pid);
+            const who = (meta.profiles[pid] && meta.profiles[pid].name) || pid;
+            return (p.pins || []).map((x) => ({ ...x, who }));
+          })
           .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
           .slice(0, 15);
+
+        const pa2CardsHtml = profileIds
+          .map((pid) => {
+            const label = (meta.profiles[pid] && meta.profiles[pid].name) || pid;
+            const code = Sync.exportCode(pid);
+            return `<div class="prompt-box" style="margin:0;">
+                <strong>${label} Code:</strong>
+                <div style="font-family:var(--font-mono); font-size:0.78rem; word-break:break-all; margin:0.35rem 0;">${code}</div>
+              </div>`;
+          })
+          .join("");
+
+        const profileNameFieldsHtml = profileIds
+          .map((pid, idx) => {
+            const val = (meta.profiles[pid] && meta.profiles[pid].name) || "";
+            return `<div class="mentor-profile-name-field">
+                  <label class="muted" for="m-name-${pid}" style="font-size:0.8rem;">Learner ${idx + 1}</label>
+                  <input id="m-name-${pid}" class="input input-text" type="text" maxlength="24" value="${val.replace(/"/g, "&quot;")}" placeholder="First name" data-profile-name-input="${pid}">
+                </div>`;
+          })
+          .join("");
 
         mainEl.innerHTML = `
           <div class="card">
@@ -4853,7 +5007,7 @@
                 <button id="m-lock-btn" class="btn btn-sm" type="button">Lock Mentor View</button>
               </div>
             </div>
-            <div class="grid-2">${summarize(pA, meta.profiles.sisterA.name)}${summarize(pB, meta.profiles.sisterB.name)}</div>
+            <div class="${profileIds.length > 1 ? "grid-2" : ""}">${summaryCardsHtml}</div>
           </div>
 
           <div class="card" id="m-portfolio-card">
@@ -4864,10 +5018,7 @@
               </div>
               <div class="answer-row" style="margin:0;">
                 <label for="m-port-learner" style="font-weight:600; font-size:0.86rem;">Learner:</label>
-                <select id="m-port-learner" class="input" aria-label="Portfolio Learner">
-                  <option value="sisterA"></option>
-                  <option value="sisterB"></option>
-                </select>
+                <select id="m-port-learner" class="input" aria-label="Portfolio Learner"></select>
               </div>
             </div>
             <p class="muted" style="font-size:0.88rem; margin-bottom:0.85rem;">Enter paper or online Final Exam domain scores (30 items total) to compute the 3-tier Algebra I placement status and print a 1-page Portfolio Record.</p>
@@ -4915,28 +5066,22 @@
           </div>
 
           <div class="card">
-            <h2>Dual Device Setup Links & Offline QRs (?sync=)</h2>
-            <p class="muted" style="font-size:0.88rem;">Generate tailored Windows PC and Phone setup links locally. Never commit your Apps Script URL to GitHub.</p>
+            <h2>Device Setup Links & Offline QRs (?sync=)</h2>
+            <p class="muted" style="font-size:0.88rem;">Generate tailored computer and phone setup links locally. Optionally enter a learner's name to auto-enroll her computer. Never commit your Apps Script URL to GitHub.</p>
             <div class="grid-2" style="margin-bottom:0.65rem;">
               <input id="m-webhook" class="input" type="url" value="${meta.webhookUrl || ""}" placeholder="https://script.google.com/macros/s/.../exec">
               <input id="m-token" class="input" type="text" value="${meta.familyToken || ""}" placeholder="FAMILY_TOKEN (optional)">
             </div>
-            <button id="m-gen-links" class="btn btn-primary btn-sm" type="button">Generate Setup Links & QRs</button>
+            <div class="answer-row" style="max-width:420px; margin-bottom:0.75rem;">
+              <input id="m-setup-learner" class="input" type="text" maxlength="24" placeholder="Learner name (optional, e.g. Maddie)">
+              <button id="m-gen-links" class="btn btn-primary btn-sm" type="button">Generate Setup Links & QRs</button>
+            </div>
             <div id="m-links-out" style="margin-top:0.85rem;"></div>
           </div>
 
           <div class="card">
             <h2>PA2 Sync Code Export & Import (Offline Merge / Wipe Recovery)</h2>
-            <div class="grid-2" style="margin-bottom:0.85rem;">
-              <div class="prompt-box" style="margin:0;">
-                <strong>${meta.profiles.sisterA.name} Code:</strong>
-                <div style="font-family:var(--font-mono); font-size:0.78rem; word-break:break-all; margin:0.35rem 0;">${codeA}</div>
-              </div>
-              <div class="prompt-box" style="margin:0;">
-                <strong>${meta.profiles.sisterB.name} Code:</strong>
-                <div style="font-family:var(--font-mono); font-size:0.78rem; word-break:break-all; margin:0.35rem 0;">${codeB}</div>
-              </div>
-            </div>
+            <div class="${profileIds.length > 1 ? "grid-2" : ""}" style="margin-bottom:0.85rem;">${pa2CardsHtml}</div>
             <div class="answer-row">
               <input id="m-pa2-in" class="input" type="text" placeholder="Paste PA2-... Sync Code">
               <button id="m-pa2-merge" class="btn btn-sm btn-primary" type="button">Merge</button>
@@ -4955,17 +5100,11 @@
               </label>
             </div>
             <div style="margin-bottom:0.95rem;">
-              <div style="font-weight:600; font-size:0.9rem; margin-bottom:0.4rem;">Profile Names</div>
+              <div style="font-weight:600; font-size:0.9rem; margin-bottom:0.4rem;">Learner Profile(s)</div>
               <div class="mentor-profile-names-row">
-                <div class="mentor-profile-name-field">
-                  <label class="muted" for="m-name-a" style="font-size:0.8rem;">Learner 1 (Teal)</label>
-                  <input id="m-name-a" class="input input-text" type="text" maxlength="24" placeholder="First name">
-                </div>
-                <div class="mentor-profile-name-field">
-                  <label class="muted" for="m-name-b" style="font-size:0.8rem;">Learner 2 (Indigo)</label>
-                  <input id="m-name-b" class="input input-text" type="text" maxlength="24" placeholder="First name">
-                </div>
+                ${profileNameFieldsHtml}
                 <button id="m-save-names" class="btn btn-sm btn-primary" type="button">Save Names</button>
+                <button id="m-add-switch-learner" class="btn btn-sm btn-ghost" type="button">+ Add / Switch Learner</button>
               </div>
             </div>
             <div class="answer-row" style="max-width:420px; margin-bottom:0.85rem;">
@@ -4982,35 +5121,49 @@
               <button id="m-save-pin" class="btn btn-sm btn-indigo" type="button">Update PIN</button>
             </div>
             <div id="m-settings-msg" style="margin-top:0.5rem;"></div>
-            <div class="muted" style="font-size:0.78rem; margin-top:0.75rem;">Offline Cache Version: <span id="m-sw-ver">pa-suite-v1.6.0</span></div>
+            <div class="muted" style="font-size:0.78rem; margin-top:0.75rem;">Offline Cache Version: <span id="m-sw-ver">pa-suite-v2.1.0</span></div>
           </div>
         `;
 
-        const nameAIn = document.getElementById("m-name-a");
-        const nameBIn = document.getElementById("m-name-b");
-        if (nameAIn) nameAIn.value = (meta.profiles && meta.profiles.sisterA && meta.profiles.sisterA.name) || "";
-        if (nameBIn) nameBIn.value = (meta.profiles && meta.profiles.sisterB && meta.profiles.sisterB.name) || "";
         const saveNamesBtn = document.getElementById("m-save-names");
         if (saveNamesBtn) {
           saveNamesBtn.addEventListener("click", () => {
             const msg = document.getElementById("m-settings-msg");
-            const valA = (nameAIn ? nameAIn.value : "").trim().slice(0, 24);
-            const valB = (nameBIn ? nameBIn.value : "").trim().slice(0, 24);
-            if (!valA || !valB) {
+            const inputs = Array.from(document.querySelectorAll("[data-profile-name-input]"));
+            const updates = inputs.map((inp) => ({
+              pid: inp.getAttribute("data-profile-name-input"),
+              val: inp.value.trim().slice(0, 24)
+            }));
+            if (updates.some((u) => !u.val)) {
               msg.className = "feedback feedback-incorrect";
-              msg.textContent = "Both profile names must be non-empty.";
+              msg.textContent = "All profile names must be non-empty.";
               return;
             }
-            const updatedMeta = Sync.updateProfileNames(valA, valB);
+            updates.forEach((u) => Sync.updateProfileName(u.pid, u.val));
+            const updatedMeta = Sync.getMeta();
             updateHeaderAndSidebar();
             const portSel = document.getElementById("m-port-learner");
-            if (portSel && portSel.options.length >= 2) {
-              portSel.options[0].textContent = updatedMeta.profiles.sisterA.name;
-              portSel.options[1].textContent = updatedMeta.profiles.sisterB.name;
+            if (portSel) {
+              Array.from(portSel.options).forEach((opt) => {
+                if (updatedMeta.profiles[opt.value]) {
+                  opt.textContent = updatedMeta.profiles[opt.value].name;
+                }
+              });
             }
             msg.className = "feedback feedback-correct";
             msg.textContent = "Profile names updated.";
             showToast("Profile names saved");
+          });
+        }
+
+        const addSwitchBtn = document.getElementById("m-add-switch-learner");
+        if (addSwitchBtn) {
+          addSwitchBtn.addEventListener("click", () => {
+            if (Sync.getProfileIds().length <= 1) {
+              showFirstTimeNamePrompt({ dismissible: true, adding: true });
+            } else {
+              showProfilePicker({ dismissible: true });
+            }
           });
         }
 
@@ -5126,9 +5279,14 @@
         const portPreviewEl = document.getElementById("m-port-preview");
         const portMsgEl = document.getElementById("m-port-msg");
 
-        portLearnerSel.options[0].textContent = meta.profiles.sisterA.name;
-        portLearnerSel.options[1].textContent = meta.profiles.sisterB.name;
-        portLearnerSel.value = meta.activeProfile || "sisterA";
+        portLearnerSel.innerHTML = "";
+        profileIds.forEach((pid) => {
+          const opt = document.createElement("option");
+          opt.value = pid;
+          opt.textContent = (meta.profiles[pid] && meta.profiles[pid].name) || pid;
+          portLearnerSel.append(opt);
+        });
+        portLearnerSel.value = meta.activeProfile || profileIds[0] || "";
 
         const domainInputs = {};
         Sync.FINAL_DOMAINS.forEach((d) => {
@@ -5252,16 +5410,23 @@
         document.getElementById("m-gen-links").addEventListener("click", () => {
           const out = document.getElementById("m-links-out");
           try {
-            const links = Sync.buildSetupLinks(document.getElementById("m-webhook").value, document.getElementById("m-token").value);
+            const learnerInput = document.getElementById("m-setup-learner");
+            const learnerVal = learnerInput ? learnerInput.value.trim() : "";
+            const links = Sync.buildSetupLinks(
+              document.getElementById("m-webhook").value,
+              document.getElementById("m-token").value,
+              learnerVal
+            );
+            const labelSuffix = learnerVal ? ` (${learnerVal})` : "";
             out.innerHTML = `
               <div class="grid-2">
                 <div class="qr-card">
-                  <strong>Windows PC Link</strong>
+                  <strong>Desktop Setup Link${labelSuffix}</strong>
                   <div class="qr-frame" style="margin:0.5rem 0;">${QrSvg.encode(links.desktopUrl, { size: 132 })}</div>
                   <input class="input" type="text" readonly value="${links.desktopUrl}" style="width:100%; font-size:0.76rem;">
                 </div>
                 <div class="qr-card">
-                  <strong>Phone Drill Link</strong>
+                  <strong>Phone Drill Link${labelSuffix}</strong>
                   <div class="qr-frame" style="margin:0.5rem 0;">${QrSvg.encode(links.phoneUrl, { size: 132 })}</div>
                   <input class="input" type="text" readonly value="${links.phoneUrl}" style="width:100%; font-size:0.76rem;">
                 </div>
@@ -5314,8 +5479,82 @@
         updateThemeUi();
       });
 
-      document.getElementById("btn-switch-profile").addEventListener("click", () => {
-        showProfilePicker({ dismissible: true });
+      const profileMenuDropdown = document.getElementById("profile-menu-dropdown");
+      const switchProfileBtn = document.getElementById("btn-switch-profile");
+
+      function closeProfileMenu() {
+        if (profileMenuDropdown) profileMenuDropdown.classList.add("hidden");
+        if (switchProfileBtn) switchProfileBtn.setAttribute("aria-expanded", "false");
+      }
+
+      function renderProfileMenu() {
+        if (!profileMenuDropdown) return;
+        const meta = Sync.getMeta();
+        const ids = Sync.getProfileIds(meta);
+        profileMenuDropdown.innerHTML = "";
+
+        ids.forEach((pid) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.role = "menuitem";
+          const isActive = pid === meta.activeProfile;
+          btn.className = "profile-menu-item" + (isActive ? " is-active" : "");
+          const nameSpan = document.createElement("span");
+          nameSpan.textContent = (meta.profiles[pid] && meta.profiles[pid].name) || pid;
+          btn.append(nameSpan);
+          if (isActive) {
+            const check = document.createElement("span");
+            check.textContent = "✓";
+            check.setAttribute("aria-hidden", "true");
+            btn.append(check);
+          }
+          btn.addEventListener("click", () => {
+            closeProfileMenu();
+            if (!isActive) enterPickedProfile(pid, false);
+          });
+          profileMenuDropdown.append(btn);
+        });
+
+        if (ids.length > 0) {
+          const div = document.createElement("div");
+          div.className = "profile-menu-divider";
+          profileMenuDropdown.append(div);
+        }
+
+        const addSwitchBtn = document.createElement("button");
+        addSwitchBtn.type = "button";
+        addSwitchBtn.role = "menuitem";
+        addSwitchBtn.className = "profile-menu-item profile-menu-action";
+        addSwitchBtn.textContent = "+ Add / Switch Learner";
+        addSwitchBtn.addEventListener("click", () => {
+          closeProfileMenu();
+          if (ids.length <= 1) {
+            showFirstTimeNamePrompt({ dismissible: true, adding: true });
+          } else {
+            showProfilePicker({ dismissible: true });
+          }
+        });
+        profileMenuDropdown.append(addSwitchBtn);
+      }
+
+      if (switchProfileBtn) {
+        switchProfileBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const isOpen = profileMenuDropdown && !profileMenuDropdown.classList.contains("hidden");
+          if (isOpen) {
+            closeProfileMenu();
+          } else {
+            renderProfileMenu();
+            profileMenuDropdown.classList.remove("hidden");
+            switchProfileBtn.setAttribute("aria-expanded", "true");
+          }
+        });
+      }
+
+      document.addEventListener("click", (e) => {
+        if (profileMenuDropdown && !profileMenuDropdown.classList.contains("hidden")) {
+          if (!e.target.closest(".profile-menu-wrap")) closeProfileMenu();
+        }
       });
 
       refBtn.addEventListener("click", openReferenceDrawer);
@@ -5469,21 +5708,40 @@
       if (initRes.syncConnected) {
         showToast("Weekly check-in sync connected");
       }
+      if (initRes.learnerId) {
+        try { sessionStorage.setItem("pa_session_picked_v1", "1"); } catch (_) {}
+      }
       if (initRes.review) {
         renderApp();
         openReviewOverlay(initRes.review);
       } else {
-        let picked = false;
-        try { picked = sessionStorage.getItem("pa_session_picked_v1") === "1"; } catch (_) {}
-        if (!picked) {
+        const profileIds = Sync.getProfileIds();
+        if (profileIds.length === 0) {
           updateThemeUi();
-          showProfilePicker({ dismissible: false });
-        } else {
+          showFirstTimeNamePrompt({ dismissible: false });
+        } else if (profileIds.length === 1) {
+          Sync.setActiveProfile(profileIds[0]);
+          try { sessionStorage.setItem("pa_session_picked_v1", "1"); } catch (_) {}
           renderApp();
-          if (Sync.needsOnboarding()) {
-            showOnboardingModal();
+          if (initRes.syncConnected) {
+            Sync.pullRemoteState({ force: true }).catch(() => {});
+          } else {
+            scheduleBackgroundPull();
           }
-          scheduleBackgroundPull();
+        } else {
+          let picked = false;
+          try { picked = sessionStorage.getItem("pa_session_picked_v1") === "1"; } catch (_) {}
+          if (!picked && !initRes.learnerId) {
+            updateThemeUi();
+            showProfilePicker({ dismissible: false });
+          } else {
+            renderApp();
+            if (initRes.syncConnected) {
+              Sync.pullRemoteState({ force: true }).catch(() => {});
+            } else {
+              scheduleBackgroundPull();
+            }
+          }
         }
       }
     })();
