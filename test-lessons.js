@@ -34,10 +34,10 @@ const ALL_MICRO_LABS = [
   "U2.M1", "U2.M2",
   "U3.M1", "U3.M2",
   "U4.M1", "U4.M2",
-  "U5.M1", "U5.M2",
+  "U5.M0", "U5.M1", "U5.M2",
   "U6.M1", "U6.M2",
   "U7.M1", "U7.M2", "U7.M3",
-  "U8.M1", "U8.M2",
+  "U8.M0", "U8.M1", "U8.M2",
   "U9.M1", "U9.M2", "U9.M3"
 ];
 
@@ -45,13 +45,13 @@ const REQUIRED_ERROR_DEBUGGERS = new Set([
   "U0.S3", "U0.S4",
   "U1.S2", "U1.S4", "U1.S5",
   "U2.S2", "U2.S3",
-  "U3.S2", "U3.S3",
-  "U4.S2", "U4.S4",
+  "U3.S1", "U3.S2", "U3.S3",
+  "U4.S2", "U4.S3", "U4.S4",
   "U5.S2", "U5.S3",
   "U6.S2", "U6.S5",
-  "U7.S1", "U7.S2",
+  "U7.S1", "U7.S2", "U7.S5",
   "U8.S2",
-  "U9.S4"
+  "U9.S1", "U9.S2", "U9.S4"
 ]);
 
 const REQUIRED_WORD_SCAFFOLDS = new Set([

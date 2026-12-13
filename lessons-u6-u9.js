@@ -1354,7 +1354,28 @@
       }
     ],
 
-    errorDebugger: null,
+    errorDebugger: {
+      id: "u7s5-err1",
+      promptLatex: "(6 \\times 10^2)(4 \\times 10^3)",
+      lines: [
+        { latex: "(6 \\cdot 4) \\times (10^2 \\cdot 10^3)", isError: false },
+        { latex: "24 \\times 10^5", isError: false },
+        { latex: "2.4 \\times 10^4", isError: true }
+      ],
+      diagnoses: [
+        { label: "Shifted the exponent DOWN ($5 \\to 4$) instead of UP ($5 \\to 6$) when shrinking $24 \\to 2.4$", correct: true },
+        { label: "Added exponents $2 + 3 = 5$ instead of multiplying $2 \\cdot 3 = 6$", correct: false },
+        { label: "Multiplied $6 \\cdot 4 = 24$ incorrectly", correct: false }
+      ],
+      testValue: {
+        varName: null,
+        value: null,
+        originalResult: "2,400,000",
+        brokenResult: "24,000",
+        note: "Standard form check: $24 \\times 10^5 = 2{,}400{,}000$, while $2.4 \\times 10^4 = 24{,}000$ ($100\\times$ too small!). Correct: $2.4 \\times 10^6 = 2{,}400{,}000$."
+      },
+      fixedLatex: "24 \\times 10^5 = (2.4 \\times 10^1) \\times 10^5 = 2.4 \\times 10^6"
+    },
     hasWordScaffold: true,
 
     refresherCard: {
@@ -1410,7 +1431,7 @@
       }
     ],
 
-    microLabId: null,
+    microLabId: "U8.M0",
     contrastCard: {
       title: "(x, y) Order, Axis Points & Testing Solutions",
       leftTitle: "Point Location: (−4, 0) vs. (0, −4)",
@@ -2304,7 +2325,28 @@
       }
     ],
 
-    errorDebugger: null,
+    errorDebugger: {
+      id: "u9s1-err1",
+      promptLatex: "\\text{Vertical angles measure } (4x - 10)^\\circ \\text{ and } (2x + 30)^\\circ.\\;\\text{Find } x.",
+      lines: [
+        { latex: "(4x - 10) + (2x + 30) = 180", isError: true },
+        { latex: "6x + 20 = 180", isError: false },
+        { latex: "6x = 160 \\implies x = \\frac{80}{3}", isError: false }
+      ],
+      diagnoses: [
+        { label: "Set vertical angles to sum to $180^\\circ$ instead of setting them EQUAL ($4x - 10 = 2x + 30$)", correct: true },
+        { label: "Combined $4x + 2x$ as $6x$ incorrectly", correct: false },
+        { label: "Combined $-10 + 30$ as $+20$ incorrectly", correct: false }
+      ],
+      testValue: {
+        varName: "x",
+        value: 20,
+        originalResult: "70° = 70°",
+        brokenResult: "96.7° ≠ 83.3°",
+        note: "Vertical angles across an X must be EQUAL! At $x = 20$, both angles equal $70^\\circ$ ($70^\\circ = 70^\\circ\\;\\checkmark$), whereas $x = \\frac{80}{3}$ gives $96.7^\\circ \\neq 83.3^\\circ$."
+      },
+      fixedLatex: "4x - 10 = 2x + 30 \\implies 2x = 40 \\implies x = 20 \\;(70^\\circ \\text{ each})"
+    },
     hasWordScaffold: false,
 
     refresherCard: {
@@ -2448,7 +2490,28 @@
       }
     ],
 
-    errorDebugger: null,
+    errorDebugger: {
+      id: "u9s2-err1",
+      promptLatex: "\\text{Find the exact area of a circle with diameter } d = 10\\text{ cm}.",
+      lines: [
+        { latex: "A = \\pi r^2", isError: false },
+        { latex: "A = \\pi(10)^2", isError: true },
+        { latex: "A = 100\\pi\\text{ cm}^2", isError: false }
+      ],
+      diagnoses: [
+        { label: "Plugged the full diameter $d = 10$ directly into $r$ instead of halving first ($r = 5$)", correct: true },
+        { label: "Used the circumference formula instead of the area formula", correct: false },
+        { label: "Squared $10$ incorrectly", correct: false }
+      ],
+      testValue: {
+        varName: "r",
+        value: 5,
+        originalResult: "25π cm²",
+        brokenResult: "100π cm²",
+        note: "With $r = d \\div 2 = 5$, true area is $\\pi(5)^2 = 25\\pi\\text{ cm}^2$. Plugging $d = 10$ gave $100\\pi\\text{ cm}^2$ ($4\\times$ too large!)."
+      },
+      fixedLatex: "r = \\frac{10}{2} = 5 \\implies A = \\pi(5)^2 = 25\\pi\\text{ cm}^2"
+    },
     hasWordScaffold: false,
 
     refresherCard: {

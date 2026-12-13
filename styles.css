@@ -915,6 +915,49 @@ p { margin: 0 0 0.85rem; }
   align-items: center;
 }
 
+.lab-svg-interactive {
+  cursor: pointer;
+  border-radius: var(--radius-btn);
+}
+
+.lab-svg-interactive:focus-visible {
+  outline: 2px solid var(--accent-indigo);
+  outline-offset: 2px;
+}
+
+.move-chip.is-active {
+  border-color: var(--accent-indigo);
+  background: var(--tint-indigo);
+  color: var(--accent-indigo);
+  font-weight: 700;
+}
+
+@keyframes labDashDraw {
+  from { stroke-dashoffset: 320; }
+  to { stroke-dashoffset: 0; }
+}
+
+.lab-path-x {
+  stroke-dasharray: 320;
+  stroke-dashoffset: 0;
+  animation: labDashDraw 0.35s ease-out forwards;
+}
+
+.lab-path-y {
+  stroke-dasharray: 320;
+  stroke-dashoffset: 320;
+  animation: labDashDraw 0.35s ease-out 0.32s forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lab-path-x,
+  .lab-path-y {
+    animation: none;
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+  }
+}
+
 .stop-wall {
   border: 2px dashed var(--accent-amber);
   background: var(--tint-amber);

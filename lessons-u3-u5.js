@@ -126,7 +126,29 @@
       }
     ],
 
-    errorDebugger: null,
+    errorDebugger: {
+      id: "u3s1-err1",
+      promptLatex: "\\text{Evaluate } x^2 - 4x \\text{ when } x = -3",
+      lines: [
+        { latex: "x^2 - 4x", isError: false },
+        { latex: "-3^2 - 4(-3)", isError: true },
+        { latex: "-9 + 12", isError: false },
+        { latex: "3", isError: false }
+      ],
+      diagnoses: [
+        { label: "Dropped parentheses around $-3$ when substituting into $x^2$, turning $(-3)^2 = +9$ into $-3^2 = -9$", correct: true },
+        { label: "Multiplied $-4(-3)$ as $+12$ instead of $-12$", correct: false },
+        { label: "Added $-9 + 12$ incorrectly", correct: false }
+      ],
+      testValue: {
+        varName: "x",
+        value: -3,
+        originalResult: "21",
+        brokenResult: "3",
+        note: "With parentheses: $(-3)^2 - 4(-3) = 9 + 12 = 21$. Bare substitution gave $-9 + 12 = 3$ (mismatch!)."
+      },
+      fixedLatex: "(-3)^2 - 4(-3) = 9 + 12 = 21"
+    },
     hasWordScaffold: false,
 
     refresherCard: {
@@ -1045,7 +1067,8 @@
       }
     ],
 
-    microLabId: null,
+    microLabId: "U4.M2",
+    microLabMission: 3,
     contrastCard: {
       title: "Identity (5 = 5) vs. No Solution (5 = 9) vs. Zero Solution (x = 0)",
       leftTitle: "Identity: 2(x + 3) = 2x + 6",
@@ -1116,7 +1139,29 @@
       }
     ],
 
-    errorDebugger: null,
+    errorDebugger: {
+      id: "u4s3-err1",
+      promptLatex: "7x + 4 = 3x + 4",
+      lines: [
+        { latex: "7x + 4 = 3x + 4", isError: false },
+        { latex: "4x + 4 = 4", isError: false },
+        { latex: "4x = 0", isError: false },
+        { latex: "\\text{No Solution}", isError: true }
+      ],
+      diagnoses: [
+        { label: "Confused $4x = 0$ with No Solution — $x$ is still there, and $0 \\div 4 = 0$ is a valid solution", correct: true },
+        { label: "Subtracted $3x$ from $7x$ incorrectly", correct: false },
+        { label: "Should have divided by $4$ before subtracting $4$", correct: false }
+      ],
+      testValue: {
+        varName: "x",
+        value: 0,
+        originalResult: "4 = 4",
+        brokenResult: "No Solution",
+        note: "Test $x = 0$ in the original equation: $7(0) + 4 = 4$ and $3(0) + 4 = 4$ ($4 = 4\\;\\checkmark$), proving $x = 0$ IS a solution!"
+      },
+      fixedLatex: "4x = 0 \\implies x = \\frac{0}{4} = 0"
+    },
     hasWordScaffold: false,
 
     refresherCard: {
@@ -1624,7 +1669,7 @@
       }
     ],
 
-    microLabId: null,
+    microLabId: "U5.M0",
     contrastCard: {
       title: "Open ○ vs. Closed ● and Variable-on-Right Reading",
       leftTitle: "Strict (<, >) → Open ○",

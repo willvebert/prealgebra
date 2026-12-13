@@ -2188,12 +2188,56 @@
         title: "Solve for y (with number twin)",
         step: 0,
         goal: "Solve 2x + 3y = 12 for y using the exact same two moves as its number twin."
+      },
+      {
+        kind: "special",
+        title: "Special cases: x = 0 vs. No Solution vs. All Real Numbers",
+        goal: "Compare 4x = 0 (one valid solution) against 2x + 5 = 2x + 9 (No Solution) and 3(x − 2) = 3x − 6 (All Real Numbers)."
+      }
+    ];
+
+    const SPECIAL_CASES = [
+      {
+        id: "zero",
+        label: "Case 1: 4x = 0",
+        needsDistribute: false,
+        rawLatex: "4x = 0",
+        init: { lx: f(4), lc: f(0), rx: f(0), rc: f(0) },
+        outcome: "one",
+        badge: "One Valid Solution: x = 0",
+        badgeClass: "badge-teal",
+        summary: "x survived! Dividing both sides by 4 gives $x = 0$. Check: $4(0) = 0$ ✓ — zero is a real solution, NOT 'No Solution'."
+      },
+      {
+        id: "none",
+        label: "Case 2: 2x + 5 = 2x + 9",
+        needsDistribute: false,
+        rawLatex: "2x + 5 = 2x + 9",
+        init: { lx: f(2), lc: f(5), rx: f(2), rc: f(9) },
+        outcome: "none",
+        badge: "No Solution (Contradiction)",
+        badgeClass: "badge-crimson",
+        summary: "All $x$ terms vanished, leaving a false statement ($5 = 9$ or $0 = 4$). No number can ever make both sides equal — No Solution!"
+      },
+      {
+        id: "all",
+        label: "Case 3: 3(x − 2) = 3x − 6",
+        needsDistribute: true,
+        rawLatex: "3(x - 2) = 3x - 6",
+        init: { lx: f(3), lc: f(-6), rx: f(3), rc: f(-6) },
+        outcome: "all",
+        badge: "All Real Numbers (Identity)",
+        badgeClass: "badge-indigo",
+        summary: "After distributing, both sides are identical! All $x$ terms vanish into a true statement ($-6 = -6$ or $0 = 0$) — EVERY real number works!"
       }
     ];
 
     let mIdx = typeof options.initialMission === "number" ? options.initialMission : 0;
     let st = null;
     let litStep = 0;
+    let spIdx = 0;
+    let spDistributed = false;
+    let spDone = [false, false, false];
     let history = [];
     let badMoves = 0;
     let showHint = false;
@@ -2221,6 +2265,13 @@
       return (s.lx.n === 1 && s.lx.d === 1 && s.lc.n === 0 && s.rx.n === 0) ||
              (s.rx.n === 1 && s.rx.d === 1 && s.rc.n === 0 && s.lx.n === 0);
     }
+    function specialOutcome(s) {
+      if (s.lx.n === 0 && s.rx.n === 0) {
+        return s.lc.equals(s.rc) ? "all" : "none";
+      }
+      if (isSolved(s)) return "one";
+      return null;
+    }
     function complexity(s) {
       const denoms = (s.lx.d > 1 ? 3 : 0) + (s.lc.d > 1 ? 3 : 0) + (s.rx.d > 1 ? 3 : 0) + (s.rc.d > 1 ? 3 : 0);
       const terms = (s.lx.n !== 0 ? 1 : 0) + (s.lc.n !== 0 ? 1 : 0) + (s.rx.n !== 0 ? 1 : 0) + (s.rc.n !== 0 ? 1 : 0);
@@ -2229,6 +2280,20 @@
     }
     function cloneSt(s) {
       return { lx: f(s.lx.n, s.lx.d), lc: f(s.lc.n, s.lc.d), rx: f(s.rx.n, s.rx.d), rc: f(s.rc.n, s.rc.d) };
+    }
+    function loadSpecialCase(idx) {
+      spIdx = Math.max(0, Math.min(SPECIAL_CASES.length - 1, idx));
+      const sc = SPECIAL_CASES[spIdx];
+      st = cloneSt(sc.init);
+      spDistributed = !sc.needsDistribute;
+      history = [];
+      badMoves = 0;
+      showHint = false;
+      msg = sc.needsDistribute
+        ? "First distribute 3 into (x − 2) so both sides are simplified."
+        : "Pick an honest move chip below to see whether x survives or vanishes.";
+      tone = "";
+      render();
     }
     function loadM(i) {
       mIdx = Math.max(0, Math.min(MISSIONS.length - 1, i));
@@ -2241,6 +2306,10 @@
         litStep = 0;
         st = null;
         msg = "Watch both equations side by side. First move: get the 3y term alone.";
+      } else if (m.kind === "special") {
+        spDone = [false, false, false];
+        loadSpecialCase(0);
+        return;
       } else {
         st = cloneSt(m.init);
         msg = m.kind === "fraction"
@@ -2253,8 +2322,12 @@
     function undo() {
       if (!history.length) return;
       const prev = history.pop();
-      if (MISSIONS[mIdx].kind === "literal") litStep = prev;
-      else st = prev;
+      const m = MISSIONS[mIdx];
+      if (m.kind === "literal") litStep = prev;
+      else if (m.kind === "special") {
+        st = prev.st;
+        spDistributed = prev.spDistributed;
+      } else st = prev;
       badMoves = 0;
       showHint = false;
       msg = "Undid last move.";
@@ -2262,7 +2335,9 @@
       render();
     }
     function applyAlgebraMove(op, val, isX, label) {
-      history.push(cloneSt(st));
+      const m = MISSIONS[mIdx];
+      if (m.kind === "special") history.push({ st: cloneSt(st), spDistributed });
+      else history.push(cloneSt(st));
       const before = complexity(st);
       const v = val instanceof Fr ? val : f(val);
       if (op === "add") {
@@ -2270,12 +2345,25 @@
         else { st.lc = st.lc.add(v); st.rc = st.rc.add(v); }
       } else if (op === "mul") {
         st.lx = st.lx.mul(v); st.lc = st.lc.mul(v); st.rx = st.rx.mul(v); st.rc = st.rc.mul(v);
-        if (MISSIONS[mIdx].kind === "fraction" && v.n === MISSIONS[mIdx].lcm && v.d === 1) clearedFractions = true;
+        if (m.kind === "fraction" && v.n === m.lcm && v.d === 1) clearedFractions = true;
       } else if (op === "div") {
         if (v.n === 0) return;
         st.lx = st.lx.div(v); st.lc = st.lc.div(v); st.rx = st.rx.div(v); st.rc = st.rc.div(v);
       }
       const after = complexity(st);
+      if (m.kind === "special") {
+        const out = specialOutcome(st);
+        if (out) {
+          badMoves = 0;
+          showHint = false;
+          spDone[spIdx] = true;
+          const sc = SPECIAL_CASES[spIdx];
+          msg = sc.summary;
+          tone = out === "none" ? "crimson" : "teal";
+          render();
+          return;
+        }
+      }
       if (isSolved(st)) {
         badMoves = 0;
         showHint = false;
@@ -2336,35 +2424,46 @@
     function render() {
       const m = MISSIONS[mIdx];
       const isLit = m.kind === "literal";
-      const solved = isLit ? litStep === 2 : isSolved(st);
+      const isSpec = m.kind === "special";
+      const sc = isSpec ? SPECIAL_CASES[spIdx] : null;
+      const spOut = isSpec && spDistributed ? specialOutcome(st) : null;
+      const solved = isLit ? litStep === 2 : (isSpec ? spDone.every(Boolean) : isSolved(st));
       const eqLatex = isLit
         ? (litStep === 0 ? "2x + 3y = 12" : (litStep === 1 ? "3y = 12 - 2x" : "y = 4 - \\frac{2}{3}x"))
-        : `${sideLatex(st.lx, st.lc)} = ${sideLatex(st.rx, st.rc)}`;
+        : (isSpec && !spDistributed ? sc.rawLatex : `${sideLatex(st.lx, st.lc)} = ${sideLatex(st.rx, st.rc)}`);
+
+      const doneCount = isSpec ? spDone.filter(Boolean).length : 0;
 
       renderMicroLabFrame(shell, {
         id: "U4.M2",
-        skill: mIdx === 1 ? "U4.S4" : (mIdx === 2 ? "U4.S5" : "U4.S2"),
+        skill: mIdx === 1 ? "U4.S4" : (mIdx === 2 ? "U4.S5" : (mIdx === 3 ? "U4.S3" : "U4.S2")),
         seed: 4200 + mIdx,
         title: "Step-by-Step Equation Lab",
         goal: m.goal,
         missionCount: MISSIONS.length,
         missionIndex: mIdx,
         onSelectMission: loadM,
-        stepIndex: solved ? 2 : (history.length ? 1 : 0),
-        totalSteps: 2,
+        stepIndex: isSpec ? doneCount : (solved ? 2 : (history.length ? 1 : 0)),
+        totalSteps: isSpec ? 3 : 2,
         missionComplete: solved,
         stepText: solved
-          ? "Equation solved! Try another mission or test your own move below."
+          ? (isSpec
+            ? "All 3 special cases compared! Notice: x = 0 keeps x alive; 5 = 9 has No Solution; −6 = −6 is All Real Numbers."
+            : "Equation solved! Try another mission or test your own move below.")
           : (isLit
             ? (litStep === 0 ? "Move the x-term away from 3y (just like subtracting 6 in the number twin)." : "Divide every term by 3 to isolate y.")
-            : "Click a Move Chip below — every move is applied honestly to BOTH sides."),
+            : (isSpec
+              ? (spOut
+                ? "Great! Click the next Special Case pill above to compare all three outcomes."
+                : (!spDistributed ? "Click 'Distribute 3 into (x − 2)' to open the parentheses first." : "Click a Move Chip below to see whether x survives or cancels out."))
+              : "Click a Move Chip below — every move is applied honestly to BOTH sides.")),
         takeawayLatex: eqLatex,
         takeawayText: msg,
         takeawayTone: tone,
         onPin: options.onPin,
         onUndo: undo,
         canUndo: history.length > 0,
-        onReset: () => loadM(mIdx),
+        onReset: () => isSpec ? loadSpecialCase(spIdx) : loadM(mIdx),
         exploreOpen,
         exploreLabel: "Type My Own Move",
         onToggleExplore: () => { exploreOpen = !exploreOpen; render(); },
@@ -2389,15 +2488,40 @@
             stage.append(pair);
             return;
           }
-          const eqWrap = el("div", { style: "display:flex; flex-direction:column; align-items:center; gap:0.5rem; width:100%;" });
-          const row = el("div", { style: "display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:0.8rem; width:100%; max-width:460px; font-size:1.35rem;" });
-          const lEl = el("div", { style: "text-align:right;" });
-          const eqEl = el("div", { style: "border-left:2px dashed var(--accent-indigo); border-right:2px dashed var(--accent-indigo); padding:0.2rem 0.65rem; font-weight:800; color:var(--accent-indigo);" }, "=");
-          const rEl = el("div", { style: "text-align:left;" });
-          renderMath(lEl, sideLatex(st.lx, st.lc), false);
-          renderMath(rEl, sideLatex(st.rx, st.rc), false);
-          row.append(lEl, eqEl, rEl);
-          eqWrap.append(row);
+          const eqWrap = el("div", { style: "display:flex; flex-direction:column; align-items:center; gap:0.55rem; width:100%;" });
+          if (isSpec) {
+            const caseBar = el("div", { class: "no-print", style: "display:flex; gap:0.4rem; flex-wrap:wrap; justify-content:center;" });
+            SPECIAL_CASES.forEach((cItem, cIdx) => {
+              const isCur = cIdx === spIdx;
+              const nextNeeded = Boolean(spOut) && !spDone[cIdx] && cIdx === spDone.findIndex((d) => !d);
+              caseBar.append(el("button", {
+                type: "button",
+                class: "move-chip" + (isCur ? " is-active" : ""),
+                "data-next-action": nextNeeded ? "true" : null,
+                onclick: () => loadSpecialCase(cIdx)
+              }, `${spDone[cIdx] ? "✓ " : ""}${cItem.label}`));
+            });
+            eqWrap.append(caseBar);
+          }
+
+          if (isSpec && !spDistributed) {
+            const rawBox = el("div", { style: "font-size:1.35rem; padding:0.35rem 0.75rem;" });
+            renderMath(rawBox, sc.rawLatex, false);
+            eqWrap.append(rawBox);
+          } else {
+            const row = el("div", { style: "display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:0.8rem; width:100%; max-width:460px; font-size:1.35rem;" });
+            const lEl = el("div", { style: "text-align:right;" });
+            const eqEl = el("div", { style: "border-left:2px dashed var(--accent-indigo); border-right:2px dashed var(--accent-indigo); padding:0.2rem 0.65rem; font-weight:800; color:var(--accent-indigo);" }, "=");
+            const rEl = el("div", { style: "text-align:left;" });
+            renderMath(lEl, sideLatex(st.lx, st.lc), false);
+            renderMath(rEl, sideLatex(st.rx, st.rc), false);
+            row.append(lEl, eqEl, rEl);
+            eqWrap.append(row);
+          }
+
+          if (isSpec && spOut) {
+            eqWrap.append(el("span", { class: "badge " + sc.badgeClass, style: "font-size:0.88rem; padding:0.3rem 0.7rem;" }, sc.badge));
+          }
 
           if (m.kind === "fraction" && !clearedFractions && (st.lx.d > 1 || st.rx.d > 1)) {
             const callout = el("div", {
@@ -2412,8 +2536,8 @@
           stage.append(eqWrap);
         },
         buildControls: (ctrl) => {
-          if (solved) return;
           if (isLit) {
+            if (solved) return;
             if (litStep === 0) {
               ctrl.append(el("button", {
                 type: "button", class: "move-chip", "data-next-action": "true",
@@ -2427,6 +2551,42 @@
             }
             return;
           }
+          if (isSpec) {
+            if (spOut) {
+              const nextIdx = spDone.findIndex((d) => !d);
+              if (nextIdx !== -1) {
+                ctrl.append(el("button", {
+                  type: "button", class: "btn btn-sm btn-primary", "data-next-action": "true",
+                  onclick: () => loadSpecialCase(nextIdx)
+                }, `Compare Next Case: ${SPECIAL_CASES[nextIdx].label} →`));
+              }
+              return;
+            }
+            if (!spDistributed) {
+              ctrl.append(
+                el("button", {
+                  type: "button", class: "move-chip", "data-next-action": "true",
+                  onclick: () => {
+                    history.push({ st: cloneSt(st), spDistributed: false });
+                    spDistributed = true;
+                    msg = "Distributed 3 into (x − 2): 3x − 6 = 3x − 6. Now subtract 3x from both sides!";
+                    tone = "teal";
+                    render();
+                  }
+                }, "Distribute 3 into (x − 2)"),
+                el("button", {
+                  type: "button", class: "move-chip",
+                  onclick: () => {
+                    msg = "Wait — simplify parentheses first! Multiply 3 into both x and −2 before moving terms.";
+                    tone = "amber";
+                    render();
+                  }
+                }, "Subtract 3x first")
+              );
+              return;
+            }
+          }
+          if (!isSpec && solved) return;
           const chips = getSuggestedChips();
           chips.forEach((ch) => {
             ctrl.append(el("button", {
@@ -2445,16 +2605,20 @@
         },
         buildExplore: (ex) => {
           if (isLit) {
-            ex.append(el("span", { class: "muted" }, "Switch to Mission 1 or 2 to type custom algebraic moves like +7, -4, *6, or /3."));
+            ex.append(el("span", { class: "muted" }, "Switch to Mission 1, 2, or 4 to type custom algebraic moves like +7, -2x, *6, or /4."));
             return;
           }
-          const inp = el("input", { class: "math-input", type: "text", placeholder: "e.g. +7, -2x, *6, /3", style: "width:180px;", "aria-label": "Custom move" });
+          if (isSpec && !spDistributed) {
+            ex.append(el("span", { class: "muted" }, "Distribute 3 into (x − 2) first, then type any custom move."));
+            return;
+          }
+          const inp = el("input", { class: "math-input", type: "text", placeholder: "e.g. +7, -2x, *6, /4", style: "width:180px;", "aria-label": "Custom move" });
           const go = el("button", {
             type: "button", class: "btn btn-sm btn-primary",
             onclick: () => {
               const raw = inp.value.trim().replace(/\s+/g, "");
               const mMove = raw.match(/^([+\-*/])(\d+)(x?)$/i);
-              if (!mMove) { msg = "Try a move like +7, -2x, *6, or /3."; tone = "amber"; render(); return; }
+              if (!mMove) { msg = "Try a move like +7, -2x, *6, or /4."; tone = "amber"; render(); return; }
               const [, opSym, numStr, xFlag] = mMove;
               const num = parseInt(numStr, 10);
               if (opSym === "+") applyAlgebraMove("add", num, Boolean(xFlag), `Added ${num}${xFlag}`);
@@ -2476,6 +2640,406 @@
       reset: () => loadM(mIdx),
       undo,
       destroy: () => { cleanKey(); container.innerHTML = ""; }
+    };
+  }
+
+  // U5.M0 — Number-Line Grapher (U5.S1)
+  function createU5M0(container, options = {}) {
+    const MISSIONS = [
+      {
+        promptLatex: "x \\ge -3",
+        targetVal: -3,
+        targetClosed: true,
+        targetDir: "right",
+        varOnRight: false,
+        testGood: 0,
+        testGoodLatex: "0 \\ge -3 \\;\\checkmark",
+        goal: "Graph $x \\ge -3$: place the boundary at $-3$, choose Closed ● or Open ○, shade the ray, and click Check Graph."
+      },
+      {
+        promptLatex: "x < 4",
+        targetVal: 4,
+        targetClosed: false,
+        targetDir: "left",
+        varOnRight: false,
+        testGood: 0,
+        testGoodLatex: "0 < 4 \\;\\checkmark \\;(\\text{and } 4 < 4 \\text{ is false, so Open } \\circ)",
+        goal: "Graph $x < 4$: contrast an Open ○ circle (boundary excluded) against a Closed ● dot."
+      },
+      {
+        promptLatex: "-4 \\ge x",
+        targetVal: -4,
+        targetClosed: true,
+        targetDir: "left",
+        varOnRight: true,
+        testGood: -6,
+        testBad: 0,
+        testGoodLatex: "-4 \\ge -6 \\;\\checkmark \\quad\\text{vs.}\\quad -4 \\ge 0 \\;\\times",
+        goal: "Watch the variable-on-right trap! Graph $-4 \\ge x$ by reading from $x$ first, then testing a shaded number."
+      }
+    ];
+
+    let mIdx = typeof options.initialMission === "number" ? options.initialMission : 0;
+    let val = 0;
+    let closed = false;
+    let dir = "right";
+    let checked = false;
+    let solved = false;
+    let testMark = null; // { x, ok, label }
+    let history = [];
+    let exploreOpen = false;
+    let customMode = false;
+    let customSym = ">="; // "<", "<=", ">", ">="
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function snapHalf(v) {
+      return Math.max(-10, Math.min(10, Math.round(v * 2) / 2));
+    }
+    function fmtNum(v) {
+      return Number.isInteger(v) ? String(v) : v.toFixed(1);
+    }
+    function pushHistory() {
+      history.push({ val, closed, dir, checked, solved, testMark, customMode, msg, tone });
+      if (history.length > 30) history.shift();
+    }
+    function undo() {
+      if (!history.length) return;
+      const prev = history.pop();
+      val = prev.val;
+      closed = prev.closed;
+      dir = prev.dir;
+      checked = prev.checked;
+      solved = prev.solved;
+      testMark = prev.testMark;
+      customMode = prev.customMode;
+      msg = "Undid last change.";
+      tone = "";
+      render();
+    }
+    function loadM(i) {
+      mIdx = Math.max(0, Math.min(MISSIONS.length - 1, i));
+      const m = MISSIONS[mIdx];
+      val = 0;
+      closed = !m.targetClosed;
+      dir = m.targetDir === "right" ? "left" : "right";
+      checked = false;
+      solved = false;
+      testMark = null;
+      customMode = false;
+      history = [];
+      msg = m.varOnRight
+        ? "Tip: $x$ is on the RIGHT! Read from the variable side before choosing Shade Left or Shade Right."
+        : "Click a tick on the number line (or use the nudge buttons), pick Open ○ / Closed ●, choose Left or Right, then click Check Graph.";
+      tone = "";
+      render();
+    }
+    function setEndpoint(nextVal) {
+      const snapped = snapHalf(nextVal);
+      if (snapped === val && !checked) return;
+      pushHistory();
+      val = snapped;
+      checked = false;
+      solved = false;
+      testMark = null;
+      msg = `Boundary moved to ${fmtNum(val)}. Now check your dot style (Open ○ vs. Closed ●) and shading direction.`;
+      tone = "";
+      render();
+    }
+    function setClosed(nextClosed) {
+      if (nextClosed === closed && !checked) return;
+      pushHistory();
+      closed = nextClosed;
+      checked = false;
+      solved = false;
+      testMark = null;
+      msg = closed
+        ? "Closed ● selected — the boundary number IS included (≤ or ≥)."
+        : "Open ○ selected — the boundary number is NOT included (< or >).";
+      tone = "";
+      render();
+    }
+    function setDir(nextDir) {
+      if (nextDir === dir && !checked) return;
+      pushHistory();
+      dir = nextDir;
+      checked = false;
+      solved = false;
+      testMark = null;
+      msg = dir === "left"
+        ? `Shading LEFT ← (numbers smaller than ${fmtNum(val)}).`
+        : `Shading RIGHT → (numbers larger than ${fmtNum(val)}).`;
+      tone = "";
+      render();
+    }
+    function checkGraph() {
+      pushHistory();
+      checked = true;
+      if (customMode) {
+        const sampleX = dir === "right" ? Math.min(10, Math.ceil(val + 1)) : Math.max(-10, Math.floor(val - 1));
+        testMark = { x: sampleX, ok: true, label: `Test x = ${sampleX} ✓` };
+        solved = true;
+        msg = `Custom graph checked! Test point $x = ${sampleX}$ sits in your shaded region and satisfies the inequality.`;
+        tone = "teal";
+        render();
+        return;
+      }
+      const m = MISSIONS[mIdx];
+      const valOk = Math.abs(val - m.targetVal) < 0.001;
+      const dotOk = closed === m.targetClosed;
+      const dirOk = dir === m.targetDir;
+
+      if (valOk && dotOk && dirOk) {
+        solved = true;
+        testMark = { x: m.testGood, ok: true, label: `Test x = ${m.testGood} ✓` };
+        msg = m.varOnRight
+          ? `Exact match! $-4 \\ge x$ means $x \\le -4$ (Closed ● at $-4$, shaded left). Testing $x = -6$ gives $-4 \\ge -6$ ✓, while $x = 0$ fails ($-4 \\ge 0$ is false).`
+          : `Exact match! Live test check at $x = ${m.testGood}$ proves your shaded side makes the inequality true.`;
+        tone = "teal";
+      } else if (!valOk) {
+        solved = false;
+        testMark = null;
+        msg = `Check the boundary number: your dot is at ${fmtNum(val)}, but the inequality boundary is ${m.targetVal}. Click ${m.targetVal} on the line!`;
+        tone = "amber";
+      } else if (m.varOnRight && !dirOk) {
+        solved = false;
+        testMark = { x: m.testBad, ok: false, label: `Test x = ${m.testBad} ✕` };
+        msg = "Watch the arrow-tip trap! Read from the variable side: $x$ is less than or equal to $-4$ ($x \\le -4$). Test $x = 0$ on the right: $-4 \\ge 0$ is FALSE! Test $x = -6$ on the left: $-4 \\ge -6$ is TRUE ✓.";
+        tone = "crimson";
+      } else if (!dotOk) {
+        solved = false;
+        testMark = { x: m.targetVal, ok: false, label: `Check ${m.targetVal}` };
+        msg = m.targetClosed
+          ? "Check the dot! Because there IS an equals bar ($\\le$ or $\\ge$), the boundary is included — switch to Closed ●."
+          : "Check the dot! Because there is NO equals bar ($<$ or $>$), the boundary is excluded ($4 < 4$ is false) — switch to Open ○.";
+        tone = "crimson";
+      } else {
+        solved = false;
+        const badX = dir === "right" ? Math.min(10, Math.ceil(val + 2)) : Math.max(-10, Math.floor(val - 2));
+        testMark = { x: badX, ok: false, label: `Test x = ${badX} ✕` };
+        msg = `Check the shading direction! Testing $x = ${badX}$ on your shaded side fails the inequality — try shading ${m.targetDir === "left" ? "Left ←" : "Right →"}.`;
+        tone = "crimson";
+      }
+      render();
+    }
+
+    function currentGraphLatex() {
+      const sym = dir === "right" ? (closed ? "\\ge" : ">") : (closed ? "\\le" : "<");
+      return `x ${sym} ${fmtNum(val)}`;
+    }
+
+    function render() {
+      const m = MISSIONS[mIdx];
+      const w = 640, h = 132, pad = 34, min = -10, max = 10;
+      const toX = (v) => pad + ((v - min) / (max - min)) * (w - pad * 2);
+      const yAxis = 76;
+      const bx = toX(val);
+      const rayEnd = dir === "right" ? w - 16 : 16;
+      const rayColor = solved ? "var(--accent-teal)" : (checked && !solved ? "var(--accent-crimson)" : "var(--accent-indigo)");
+
+      let ticks = "";
+      for (let v = min; v <= max; v += 0.5) {
+        const x = toX(v);
+        const isInt = Number.isInteger(v);
+        const isZero = v === 0;
+        const tickTop = isZero ? yAxis - 11 : (isInt ? yAxis - 7 : yAxis - 4);
+        const tickBot = isZero ? yAxis + 11 : (isInt ? yAxis + 7 : yAxis + 4);
+        ticks += `<line x1="${x}" y1="${tickTop}" x2="${x}" y2="${tickBot}" stroke="${isZero ? "var(--svg-axis)" : "var(--svg-grid)"}" stroke-width="${isZero ? 2.2 : (isInt ? 1.3 : 0.9)}"/>`;
+        if (isInt) {
+          ticks += `<text x="${x}" y="${yAxis + 26}" text-anchor="middle" font-size="11" font-weight="${isZero ? "800" : "600"}" fill="${isZero ? "var(--svg-text)" : "var(--text-muted)"}" class="tabular">${v}</text>`;
+        }
+      }
+
+      const arrowPoly = dir === "right"
+        ? `<polygon points="${w - 8},${yAxis} ${w - 20},${yAxis - 7} ${w - 20},${yAxis + 7}" fill="${rayColor}"/>`
+        : `<polygon points="8,${yAxis} 20,${yAxis - 7} 20,${yAxis + 7}" fill="${rayColor}"/>`;
+
+      const dotFill = closed ? rayColor : "var(--svg-bg)";
+      let testSvg = "";
+      if (testMark) {
+        const tx = toX(testMark.x);
+        const tc = testMark.ok ? "var(--accent-teal)" : "var(--accent-crimson)";
+        testSvg = `
+          <line x1="${tx}" y1="${yAxis - 30}" x2="${tx}" y2="${yAxis - 9}" stroke="${tc}" stroke-width="1.8" stroke-dasharray="3 2"/>
+          <circle cx="${tx}" cy="${yAxis}" r="5.5" fill="${tc}"/>
+          <rect x="${Math.max(12, Math.min(w - 128, tx - 56))}" y="12" width="112" height="22" rx="6" fill="var(--svg-bg)" stroke="${tc}" stroke-width="1.5"/>
+          <text x="${Math.max(68, Math.min(w - 72, tx))}" y="27" text-anchor="middle" font-size="11" font-weight="700" fill="${tc}">${testMark.label}</text>`;
+      }
+
+      const takeLatex = customMode
+        ? currentGraphLatex()
+        : (solved ? `${m.promptLatex} \\quad\\iff\\quad ${currentGraphLatex()} \\qquad (${m.testGoodLatex})` : `\\text{Target: } ${m.promptLatex} \\qquad | \\qquad \\text{Your graph: } ${currentGraphLatex()}`);
+
+      const stepIdx = solved ? 3 : (Math.abs(val - m.targetVal) < 0.001 ? (closed === m.targetClosed ? 2 : 1) : 0);
+
+      renderMicroLabFrame(shell, {
+        id: "U5.M0",
+        skill: "U5.S1",
+        seed: 5000 + mIdx,
+        title: "Number-Line Grapher",
+        goal: customMode ? "Explore any inequality on the number line and verify it with a live test point." : m.goal,
+        missionCount: MISSIONS.length,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex: customMode ? (solved ? 3 : 1) : stepIdx,
+        totalSteps: 3,
+        missionComplete: solved && !customMode,
+        stepText: customMode
+          ? "Click any tick, toggle Open ○ / Closed ● and Left / Right, then click Check Graph."
+          : (solved
+            ? "Graph verified! Notice how the live test point proves why your shaded side works."
+            : (stepIdx === 0
+              ? `Click ${m.targetVal} on the number line (or nudge with − / +) to place the boundary.`
+              : (stepIdx === 1
+                ? "Pick Open ○ (<, >) or Closed ● (≤, ≥) for the boundary circle."
+                : "Choose Shade Left ← or Shade Right →, then click Check Graph."))),
+        takeawayLatex: takeLatex,
+        takeawayText: msg,
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onUndo: undo,
+        canUndo: history.length > 0,
+        onReset: () => loadM(mIdx),
+        exploreOpen,
+        exploreLabel: "Try Your Own Inequality",
+        onToggleExplore: () => { exploreOpen = !exploreOpen; render(); },
+        buildStage: (stage) => {
+          const wrap = el("div", { style: "width:100%; display:flex; flex-direction:column; align-items:center; gap:0.45rem;" });
+          if (!customMode) {
+            const promptChip = el("div", { class: "prompt-box", style: "padding:0.4rem 1rem; margin:0; text-align:center;" });
+            const lbl = el("span", { class: "muted", style: "font-size:0.84rem; margin-right:0.5rem;" }, "Graph:");
+            const mSpan = el("span", { style: "font-size:1.2rem; font-weight:700;" });
+            renderMath(mSpan, m.promptLatex, false);
+            promptChip.append(lbl, mSpan);
+            wrap.append(promptChip);
+          }
+
+          const svgHolder = el("div", { style: "width:100%; max-width:640px;" });
+          svgHolder.innerHTML = `<svg class="lab-svg-interactive" tabindex="0" role="application" aria-label="Interactive number line from -10 to 10. Click a tick or use Left and Right arrow keys to move the boundary, Enter to check." viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="max-width:100%; height:auto; display:block;">
+            <rect width="${w}" height="${h}" rx="8" fill="var(--svg-bg)"/>
+            <line x1="20" y1="${yAxis}" x2="${w - 20}" y2="${yAxis}" stroke="var(--svg-axis)" stroke-width="2"/>
+            ${ticks}
+            <line x1="${bx}" y1="${yAxis}" x2="${rayEnd}" y2="${yAxis}" stroke="${rayColor}" stroke-width="5.5" stroke-linecap="round"/>
+            ${arrowPoly}
+            <circle cx="${bx}" cy="${yAxis}" r="8" fill="${dotFill}" stroke="${rayColor}" stroke-width="3"/>
+            <text x="${bx}" y="${yAxis - 16}" text-anchor="middle" font-size="12" font-weight="800" fill="${rayColor}" class="tabular">${fmtNum(val)} (${closed ? "●" : "○"})</text>
+            ${testSvg}
+          </svg>`;
+
+          const svgEl = svgHolder.querySelector("svg");
+          svgEl.addEventListener("click", (ev) => {
+            const rect = svgEl.getBoundingClientRect();
+            const relX = ((ev.clientX - rect.left) / rect.width) * w;
+            const rawVal = min + ((relX - pad) / (w - pad * 2)) * (max - min);
+            setEndpoint(rawVal);
+          });
+          wrap.append(svgHolder);
+          stage.append(wrap);
+        },
+        buildControls: (ctrl) => {
+          const needVal = !customMode && Math.abs(val - m.targetVal) >= 0.001;
+          const needDot = !customMode && !needVal && closed !== m.targetClosed;
+          const needDir = !customMode && !needVal && !needDot && dir !== m.targetDir;
+          const readyCheck = !customMode && !needVal && !needDot && !needDir && !solved;
+
+          const row1 = el("div", { style: "display:flex; gap:0.35rem; flex-wrap:wrap; justify-content:center; align-items:center; width:100%;" });
+          row1.append(
+            el("span", { class: "muted", style: "font-size:0.84rem;" }, "Boundary:"),
+            el("button", { type: "button", class: "move-chip", onclick: () => setEndpoint(val - 1), "aria-label": "Move boundary left by 1" }, "−1"),
+            el("button", { type: "button", class: "move-chip", onclick: () => setEndpoint(val - 0.5), "aria-label": "Move boundary left by 0.5" }, "−0.5"),
+            el("span", { class: "badge badge-indigo tabular", style: "min-width:3rem; text-align:center;" }, fmtNum(val)),
+            el("button", { type: "button", class: "move-chip", onclick: () => setEndpoint(val + 0.5), "aria-label": "Move boundary right by 0.5" }, "+0.5"),
+            el("button", { type: "button", class: "move-chip", onclick: () => setEndpoint(val + 1), "aria-label": "Move boundary right by 1" }, "+1")
+          );
+
+          const row2 = el("div", { style: "display:flex; gap:0.45rem; flex-wrap:wrap; justify-content:center; align-items:center; width:100%; margin-top:0.25rem;" });
+          row2.append(
+            el("button", {
+              type: "button",
+              class: "move-chip" + (!closed ? " is-active" : ""),
+              "data-next-action": (needDot && !m.targetClosed) ? "true" : null,
+              "aria-pressed": String(!closed),
+              onclick: () => setClosed(false)
+            }, "Open ○ (<, >)"),
+            el("button", {
+              type: "button",
+              class: "move-chip" + (closed ? " is-active" : ""),
+              "data-next-action": (needDot && m.targetClosed) ? "true" : null,
+              "aria-pressed": String(closed),
+              onclick: () => setClosed(true)
+            }, "Closed ● (≤, ≥)"),
+            el("button", {
+              type: "button",
+              class: "move-chip" + (dir === "left" ? " is-active" : ""),
+              "data-next-action": (needDir && m.targetDir === "left") ? "true" : null,
+              "aria-pressed": String(dir === "left"),
+              onclick: () => setDir("left")
+            }, "Shade Left ←"),
+            el("button", {
+              type: "button",
+              class: "move-chip" + (dir === "right" ? " is-active" : ""),
+              "data-next-action": (needDir && m.targetDir === "right") ? "true" : null,
+              "aria-pressed": String(dir === "right"),
+              onclick: () => setDir("right")
+            }, "Shade Right →"),
+            el("button", {
+              type: "button",
+              class: "btn btn-sm btn-primary",
+              "data-next-action": readyCheck ? "true" : null,
+              onclick: checkGraph
+            }, "Check Graph")
+          );
+          ctrl.append(row1, row2);
+        },
+        buildExplore: (ex) => {
+          const symSel = el("select", { class: "math-input", style: "width:auto; padding:0.35rem 0.5rem;", "aria-label": "Inequality symbol" });
+          [["<", "x <"], ["<=", "x ≤"], [">", "x >"], [">=", "x ≥"]].forEach(([v, t]) => {
+            const opt = el("option", { value: v }, t);
+            if (v === customSym) opt.selected = true;
+            symSel.append(opt);
+          });
+          symSel.addEventListener("change", () => { customSym = symSel.value; });
+          const numInp = el("input", { class: "math-input", type: "number", step: "0.5", min: "-10", max: "10", value: String(val), style: "width:84px;", "aria-label": "Custom boundary number" });
+          const go = el("button", {
+            type: "button", class: "btn btn-sm btn-primary",
+            onclick: () => {
+              const parsed = parseFloat(numInp.value);
+              if (Number.isNaN(parsed)) return;
+              pushHistory();
+              customMode = true;
+              val = snapHalf(parsed);
+              closed = customSym === "<=" || customSym === ">=";
+              dir = customSym === ">" || customSym === ">=" ? "right" : "left";
+              checked = false;
+              solved = false;
+              testMark = null;
+              checkGraph();
+            }
+          }, "Graph & Test");
+          ex.append(el("span", { class: "muted" }, "Build your own:"), symSel, numInp, go);
+        }
+      });
+    }
+
+    const cleanKey = attachCtrlZ(shell, undo);
+    const arrowHandler = (e) => {
+      if (!shell.contains(document.activeElement)) return;
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (e.key === "ArrowLeft") { e.preventDefault(); setEndpoint(val - (e.shiftKey ? 0.5 : 1)); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); setEndpoint(val + (e.shiftKey ? 0.5 : 1)); }
+      else if (e.key === "Enter" && document.activeElement && document.activeElement.tagName === "svg") { e.preventDefault(); checkGraph(); }
+    };
+    document.addEventListener("keydown", arrowHandler);
+    loadM(mIdx);
+    container.append(shell);
+    return {
+      loadMission: loadM,
+      toggleExplore: (v) => { exploreOpen = typeof v === "boolean" ? v : !exploreOpen; render(); },
+      reset: () => loadM(mIdx),
+      undo,
+      destroy: () => { cleanKey(); document.removeEventListener("keydown", arrowHandler); container.innerHTML = ""; }
     };
   }
 
@@ -3020,6 +3584,7 @@
   registry.set("U3.M2", createU3M2);
   registry.set("U4.M1", createU4M1);
   registry.set("U4.M2", createU4M2);
+  registry.set("U5.M0", createU5M0);
   registry.set("U5.M1", createU5M1);
   registry.set("U5.M2", createU5M2);
   registry.set("U6.M1", createU6M1);
@@ -3381,6 +3946,467 @@
       reset: () => loadM(mIdx),
       undo: () => {},
       destroy: () => { container.innerHTML = ""; }
+    };
+  }
+
+  // U8.M0 — Point Plotter & Coordinate Reader (U8.S1)
+  function createU8M0(container, options = {}) {
+    const MISSIONS = [
+      {
+        kind: "plot",
+        targets: [{ x: -4, y: 3 }],
+        goal: "Plot $(-4, 3)$: walk horizontally along the $x$-axis FIRST, then move vertically for $y$."
+      },
+      {
+        kind: "axis-pair",
+        targets: [{ x: 0, y: -5 }, { x: -5, y: 0 }],
+        goal: "Compare $(0, -5)$ on the $y$-axis vs. $(-5, 0)$ on the $x$-axis — neither sits inside a quadrant!"
+      },
+      {
+        kind: "read-verify",
+        point: { x: -3, y: -6 },
+        lineSlope: 2,
+        lineIntercept: 0,
+        lineLatex: "y = 2x",
+        onLine: true,
+        goal: "Read the coordinates of point $P$ in Quadrant III, then test whether it lies on $y = 2x$."
+      }
+    ];
+
+    let mIdx = typeof options.initialMission === "number" ? options.initialMission : 0;
+    let cursor = { x: 0, y: 0 };
+    let plotted = []; // [{ x, y, ok, badge }]
+    let lastPath = null; // { x, y, animId }
+    let animSeq = 0;
+    let readStep = 0; // for mission 3: 0 = pick coords, 1 = verify line, 2 = done
+    let exploreOpen = false;
+    let customMode = false;
+    let history = [];
+    let msg = "";
+    let tone = "";
+    const shell = el("section");
+
+    function classifyPoint(x, y) {
+      if (x === 0 && y === 0) return { label: "Origin (0, 0)", cls: "badge-indigo" };
+      if (x === 0) return { label: "On the y-axis (not in a quadrant)", cls: "badge-amber" };
+      if (y === 0) return { label: "On the x-axis (not in a quadrant)", cls: "badge-amber" };
+      if (x > 0 && y > 0) return { label: "Quadrant I (+, +)", cls: "badge-teal" };
+      if (x < 0 && y > 0) return { label: "Quadrant II (−, +)", cls: "badge-teal" };
+      if (x < 0 && y < 0) return { label: "Quadrant III (−, −)", cls: "badge-teal" };
+      return { label: "Quadrant IV (+, −)", cls: "badge-teal" };
+    }
+
+    function pushHistory() {
+      history.push({
+        cursor: { ...cursor },
+        plotted: plotted.map((p) => ({ ...p })),
+        lastPath: lastPath ? { ...lastPath } : null,
+        readStep,
+        customMode,
+        msg,
+        tone
+      });
+      if (history.length > 30) history.shift();
+    }
+
+    function undo() {
+      if (!history.length) return;
+      const prev = history.pop();
+      cursor = prev.cursor;
+      plotted = prev.plotted;
+      lastPath = prev.lastPath;
+      readStep = prev.readStep;
+      customMode = prev.customMode;
+      msg = "Undid last move.";
+      tone = "";
+      render();
+    }
+
+    function loadM(i) {
+      mIdx = Math.max(0, Math.min(MISSIONS.length - 1, i));
+      const m = MISSIONS[mIdx];
+      cursor = { x: 0, y: 0 };
+      plotted = [];
+      lastPath = null;
+      readStep = 0;
+      customMode = false;
+      history = [];
+      if (m.kind === "plot") {
+        msg = "Click (−4, 3) on the grid — or use the arrow pad below and click Plot Point.";
+      } else if (m.kind === "axis-pair") {
+        msg = "Step 1: Plot (0, −5) first (0 across, 5 down). Notice it stays right on the y-axis!";
+      } else {
+        msg = "Look at point P in Quadrant III: how far left (x) and how far down (y) from (0, 0) is it?";
+      }
+      tone = "";
+      render();
+    }
+
+    function nudgeCursor(dx, dy) {
+      cursor.x = Math.max(-8, Math.min(8, cursor.x + dx));
+      cursor.y = Math.max(-8, Math.min(8, cursor.y + dy));
+      msg = `Cursor at (${cursor.x}, ${cursor.y}). Click Plot Point (or press Enter) to walk from (0, 0) and stamp it.`;
+      tone = "";
+      render();
+    }
+
+    function plotPoint(px, py, isCustom = false) {
+      const x = Math.max(-8, Math.min(8, Math.round(px)));
+      const y = Math.max(-8, Math.min(8, Math.round(py)));
+      pushHistory();
+      cursor = { x, y };
+      animSeq++;
+      lastPath = { x, y, animId: animSeq };
+      const loc = classifyPoint(x, y);
+
+      if (isCustom || customMode) {
+        customMode = true;
+        plotted = [{ x, y, ok: true, badge: loc.label, cls: loc.cls }];
+        msg = `Walked ${x === 0 ? "0 across" : (x > 0 ? `${x} right` : `${Math.abs(x)} left`)}, then ${y === 0 ? "0 up/down" : (y > 0 ? `${y} up` : `${Math.abs(y)} down`)} to (${x}, ${y}) — ${loc.label}.`;
+        tone = "teal";
+        render();
+        return;
+      }
+
+      const m = MISSIONS[mIdx];
+      if (m.kind === "plot") {
+        const tgt = m.targets[0];
+        if (x === tgt.x && y === tgt.y) {
+          plotted = [{ x, y, ok: true, badge: loc.label, cls: loc.cls }];
+          msg = `Spot on! Walked 4 left along the $x$-axis ($x = -4$), then 3 up ($y = 3$) into Quadrant II.`;
+          tone = "teal";
+        } else if (x === tgt.y && y === tgt.x) {
+          plotted = [{ x, y, ok: false, badge: "Swapped (x, y)!", cls: "badge-crimson" }];
+          msg = "Start left/right first: x = -4 goes 4 left, then y = 3 goes 3 up.";
+          tone = "crimson";
+        } else {
+          plotted = [{ x, y, ok: false, badge: loc.label, cls: "badge-amber" }];
+          msg = `You plotted (${x}, ${y}) (${loc.label}). Target is (−4, 3): move 4 left from 0, then 3 up.`;
+          tone = "amber";
+        }
+      } else if (m.kind === "axis-pair") {
+        const have0 = plotted.some((p) => p.ok && p.x === 0 && p.y === -5);
+        const have1 = plotted.some((p) => p.ok && p.x === -5 && p.y === 0);
+        const nextTgt = !have0 ? m.targets[0] : m.targets[1];
+        if (x === 0 && y === -5) {
+          if (!have0) plotted.push({ x, y, ok: true, badge: "On the y-axis", cls: "badge-amber" });
+          plotted = plotted.filter((p) => p.ok);
+          msg = have1
+            ? "Both axis points plotted! $(0, -5)$ sits on the $y$-axis and $(-5, 0)$ sits on the $x$-axis — neither is in a quadrant."
+            : "Great! $(0, -5)$ has $x = 0$, so it sits On the y-axis (not in a quadrant). Now plot $(-5, 0)$!";
+          tone = "teal";
+        } else if (x === -5 && y === 0) {
+          if (!have1) plotted.push({ x, y, ok: true, badge: "On the x-axis", cls: "badge-amber" });
+          plotted = plotted.filter((p) => p.ok);
+          msg = have0
+            ? "Both axis points plotted! $(0, -5)$ sits on the $y$-axis and $(-5, 0)$ sits on the $x$-axis — neither is in a quadrant."
+            : "Nice! $(-5, 0)$ has $y = 0$, so it sits On the x-axis (not in a quadrant). Now plot $(0, -5)$ too!";
+          tone = "teal";
+        } else {
+          plotted = plotted.filter((p) => p.ok);
+          plotted.push({ x, y, ok: false, badge: loc.label, cls: "badge-crimson" });
+          msg = `You plotted (${x}, ${y}). Target is (${nextTgt.x}, ${nextTgt.y}): remember $(x, y) = (\\text{left/right}, \\text{up/down})$.`;
+          tone = "amber";
+        }
+      }
+      render();
+    }
+
+    function render() {
+      const m = MISSIONS[mIdx];
+      const sz = 320, pad = 28, span = sz - 2 * pad;
+      const toX = (x) => pad + ((x + 8) / 16) * span;
+      const toY = (y) => pad + ((8 - y) / 16) * span;
+
+      const isRead = m.kind === "read-verify" && !customMode;
+      const done = customMode
+        ? false
+        : (m.kind === "plot"
+          ? plotted.some((p) => p.ok && p.x === -4 && p.y === 3)
+          : (m.kind === "axis-pair"
+            ? plotted.some((p) => p.ok && p.x === 0 && p.y === -5) && plotted.some((p) => p.ok && p.x === -5 && p.y === 0)
+            : readStep === 2));
+
+      const totalSteps = m.kind === "plot" ? 1 : 2;
+      const stepIndex = customMode
+        ? 0
+        : (m.kind === "plot"
+          ? (done ? 1 : 0)
+          : (m.kind === "axis-pair"
+            ? (done ? 2 : (plotted.some((p) => p.ok) ? 1 : 0))
+            : readStep));
+
+      let stepPrompt = "";
+      if (customMode) {
+        stepPrompt = "Click any lattice point on the grid or type custom coordinates below.";
+      } else if (done) {
+        stepPrompt = m.kind === "read-verify"
+          ? "Verified! $P(-3, -6)$ sits in Quadrant III and satisfies $y = 2x$ because $-6 = 2(-3)$."
+          : "Mission complete! Watch how $x$ always moves horizontally first and $y$ moves vertically second.";
+      } else if (m.kind === "plot") {
+        stepPrompt = "Click $(-4, 3)$ on the coordinate plane (or use the arrow buttons + Plot Point).";
+      } else if (m.kind === "axis-pair") {
+        const have0 = plotted.some((p) => p.ok && p.x === 0 && p.y === -5);
+        stepPrompt = have0
+          ? "Now plot $(-5, 0)$ (5 left, 0 up/down) and compare it to $(0, -5)$."
+          : "Plot $(0, -5)$ first (0 across, 5 down).";
+      } else {
+        stepPrompt = readStep === 0
+          ? "Click the correct ordered pair $(x, y)$ for the highlighted point $P$."
+          : "Does $(-3, -6)$ lie on the line $y = 2x$? Plug $x = -3$ and $y = -6$ in to check!";
+      }
+
+      let takeLatex = "";
+      if (isRead) {
+        takeLatex = readStep === 0
+          ? "P = (?, ?)"
+          : (readStep === 1 ? "P = (-3, -6) \\quad|\\quad y = 2x" : "(-6) = 2(-3) \\implies -6 = -6 \\;\\checkmark");
+      } else if (lastPath) {
+        takeLatex = `(x, y) = (${lastPath.x}, ${lastPath.y}) \\quad\\text{— ${classifyPoint(lastPath.x, lastPath.y).label}}`;
+      } else {
+        takeLatex = `(x, y) = (${cursor.x}, ${cursor.y})`;
+      }
+
+      renderMicroLabFrame(shell, {
+        id: "U8.M0",
+        skill: "U8.S1",
+        seed: 8000 + mIdx,
+        title: "Point Plotter & Coordinate Reader",
+        goal: customMode ? "Plot any custom point from $(-8, -8)$ to $(8, 8)$ and inspect its path and quadrant." : m.goal,
+        missionCount: MISSIONS.length,
+        missionIndex: mIdx,
+        onSelectMission: loadM,
+        stepIndex,
+        totalSteps,
+        missionComplete: done,
+        stepText: stepPrompt,
+        takeawayLatex: takeLatex,
+        takeawayText: msg,
+        takeawayTone: tone,
+        onPin: options.onPin,
+        onUndo: undo,
+        canUndo: history.length > 0,
+        onReset: () => loadM(mIdx),
+        exploreOpen,
+        exploreLabel: "Try Your Own Point",
+        onToggleExplore: () => { exploreOpen = !exploreOpen; render(); },
+        buildStage: (stage) => {
+          let grid = "";
+          for (let i = -8; i <= 8; i++) {
+            const isAxis = i === 0;
+            const stroke = isAxis ? "var(--svg-axis)" : "var(--svg-grid)";
+            const sw = isAxis ? 2 : (i % 2 === 0 ? 1 : 0.55);
+            grid += `<line x1="${toX(i)}" y1="${pad}" x2="${toX(i)}" y2="${sz - pad}" stroke="${stroke}" stroke-width="${sw}"/>`;
+            grid += `<line x1="${pad}" y1="${toY(i)}" x2="${sz - pad}" y2="${toY(i)}" stroke="${stroke}" stroke-width="${sw}"/>`;
+            if (i % 2 === 0 && i !== 0) {
+              grid += `<text x="${toX(i)}" y="${toY(0) + 13}" text-anchor="middle" font-size="9.5" fill="var(--text-muted)" class="tabular">${i}</text>`;
+              grid += `<text x="${toX(0) - 11}" y="${toY(i) + 3}" text-anchor="end" font-size="9.5" fill="var(--text-muted)" class="tabular">${i}</text>`;
+            }
+          }
+
+          // Subtle quadrant watermarks
+          const qMarks = `
+            <text x="${toX(4.5)}" y="${toY(5.8)}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-grid)">I (+,+)</text>
+            <text x="${toX(-4.5)}" y="${toY(5.8)}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-grid)">II (−,+)</text>
+            <text x="${toX(-4.5)}" y="${toY(-6.2)}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-grid)">III (−,−)</text>
+            <text x="${toX(4.5)}" y="${toY(-6.2)}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-grid)">IV (+,−)</text>`;
+
+          // Optional y = 2x line on Mission 3 once step >= 1
+          let lineSvg = "";
+          if (isRead && readStep >= 1) {
+            lineSvg = `<line x1="${toX(-4)}" y1="${toY(-8)}" x2="${toX(4)}" y2="${toY(8)}" stroke="var(--accent-indigo)" stroke-width="2" stroke-dasharray="5 4"/>
+              <text x="${toX(3.2)}" y="${toY(7)}" font-size="10" font-weight="700" fill="var(--accent-indigo)">y = 2x</text>`;
+          }
+
+          // 2-step animated path from (0,0) -> (x,0) [Indigo] -> (x,y) [Teal]
+          let pathSvg = "";
+          const activePath = isRead && readStep >= 1 ? m.point : lastPath;
+          if (activePath) {
+            const ox = toX(0), oy = toY(0);
+            const hx = toX(activePath.x), hy = toY(activePath.y);
+            if (activePath.x !== 0) {
+              pathSvg += `<line class="lab-path-x" x1="${ox}" y1="${oy}" x2="${hx}" y2="${oy}" stroke="var(--accent-indigo)" stroke-width="3.2" stroke-linecap="round"/>`;
+              pathSvg += `<text x="${(ox + hx) / 2}" y="${oy - 7}" text-anchor="middle" font-size="10" font-weight="800" fill="var(--accent-indigo)">x = ${activePath.x}</text>`;
+            }
+            if (activePath.y !== 0) {
+              pathSvg += `<line class="lab-path-y" x1="${hx}" y1="${oy}" x2="${hx}" y2="${hy}" stroke="var(--accent-teal)" stroke-width="3.2" stroke-linecap="round"/>`;
+              const yLblX = activePath.x < 0 ? hx - 10 : hx + 10;
+              const yAnc = activePath.x < 0 ? "end" : "start";
+              pathSvg += `<text x="${yLblX}" y="${(oy + hy) / 2 + 4}" text-anchor="${yAnc}" font-size="10" font-weight="800" fill="var(--accent-teal)">y = ${activePath.y}</text>`;
+            }
+          }
+
+          // Stamped points
+          let ptsSvg = "";
+          if (isRead) {
+            const px = toX(m.point.x), py = toY(m.point.y);
+            ptsSvg += `<circle cx="${px}" cy="${py}" r="8" fill="var(--tint-amber)" stroke="var(--accent-amber)" stroke-width="2"/>`;
+            ptsSvg += `<circle cx="${px}" cy="${py}" r="4.5" fill="var(--accent-amber)"/>`;
+            ptsSvg += `<text x="${px + 10}" y="${py + 4}" font-size="11" font-weight="800" fill="var(--accent-amber)">${readStep === 0 ? "P (?, ?)" : "P (−3, −6)"}</text>`;
+          } else {
+            // Cursor crosshair preview
+            const cx = toX(cursor.x), cy = toY(cursor.y);
+            ptsSvg += `<circle cx="${cx}" cy="${cy}" r="9" fill="none" stroke="var(--accent-indigo)" stroke-width="1.6" stroke-dasharray="3 2"/>`;
+
+            plotted.forEach((p) => {
+              const px = toX(p.x), py = toY(p.y);
+              const col = p.ok ? "var(--accent-teal)" : "var(--accent-crimson)";
+              const lx = p.x > 3 ? px - 10 : px + 10;
+              const anc = p.x > 3 ? "end" : "start";
+              const ly = p.y > 6 ? py + 15 : py - 9;
+              ptsSvg += `<circle cx="${px}" cy="${py}" r="6.5" fill="${col}" stroke="var(--svg-bg)" stroke-width="2"/>`;
+              ptsSvg += `<text x="${lx}" y="${ly}" text-anchor="${anc}" font-size="11" font-weight="800" fill="${col}">(${p.x}, ${p.y})</text>`;
+            });
+          }
+
+          const wrap = el("div", { style: "display:flex; flex-direction:column; align-items:center; gap:0.5rem; width:100%;" });
+          const svgBox = el("div", { style: "width:100%; max-width:320px;" });
+          svgBox.innerHTML = `<svg class="lab-svg-interactive" tabindex="0" role="application" aria-label="Interactive coordinate plane from -8 to 8. Click a lattice point or use arrow keys and Enter to plot." viewBox="0 0 ${sz} ${sz}" width="${sz}" height="${sz}" style="max-width:100%; height:auto; display:block;">
+            <rect width="${sz}" height="${sz}" rx="8" fill="var(--svg-bg)"/>
+            ${qMarks}
+            ${grid}
+            <text x="${sz - 12}" y="${toY(0) - 5}" font-size="11" font-weight="800" fill="var(--svg-axis)">x</text>
+            <text x="${toX(0) + 6}" y="${pad - 8}" font-size="11" font-weight="800" fill="var(--svg-axis)">y</text>
+            <circle cx="${toX(0)}" cy="${toY(0)}" r="3.5" fill="var(--svg-axis)"/>
+            ${lineSvg}
+            ${pathSvg}
+            ${ptsSvg}
+          </svg>`;
+
+          if (!isRead) {
+            const svgEl = svgBox.querySelector("svg");
+            svgEl.addEventListener("click", (ev) => {
+              const rect = svgEl.getBoundingClientRect();
+              const relX = ((ev.clientX - rect.left) / rect.width) * sz;
+              const relY = ((ev.clientY - rect.top) / rect.height) * sz;
+              const gx = Math.round(((relX - pad) / span) * 16 - 8);
+              const gy = Math.round(8 - ((relY - pad) / span) * 16);
+              plotPoint(gx, gy, customMode);
+            });
+          }
+
+          wrap.append(svgBox);
+
+          // Quadrant / Axis status badges
+          if (!isRead && plotted.length) {
+            const badgeRow = el("div", { style: "display:flex; gap:0.45rem; flex-wrap:wrap; justify-content:center;" });
+            plotted.forEach((p) => {
+              badgeRow.append(el("span", { class: "badge " + p.cls }, `(${p.x}, ${p.y}): ${p.badge}`));
+            });
+            wrap.append(badgeRow);
+          }
+
+          stage.append(wrap);
+        },
+        buildControls: (ctrl) => {
+          if (isRead) {
+            if (readStep === 0) {
+              const opts = [
+                { label: "(−3, −6)", ok: true },
+                { label: "(−6, −3)", ok: false, swap: true },
+                { label: "(3, −6)", ok: false },
+                { label: "(−3, 6)", ok: false }
+              ];
+              opts.forEach((o) => {
+                ctrl.append(el("button", {
+                  type: "button",
+                  class: "move-chip",
+                  "data-next-action": o.ok ? "true" : null,
+                  onclick: () => {
+                    pushHistory();
+                    if (o.ok) {
+                      readStep = 1;
+                      msg = "Right! $P$ is 3 left ($x = -3$) and 6 down ($y = -6$) in Quadrant III. Now test whether $(-3, -6)$ lies on $y = 2x$!";
+                      tone = "teal";
+                    } else if (o.swap) {
+                      msg = "Watch the order! Start left/right first: $P$ is 3 left ($x = -3$), then 6 down ($y = -6$) — not $(-6, -3)$.";
+                      tone = "crimson";
+                    } else {
+                      msg = `Check the signs: Quadrant III has BOTH $x < 0$ (left) and $y < 0$ (down). Count 3 left and 6 down from $(0, 0)$.`;
+                      tone = "amber";
+                    }
+                    render();
+                  }
+                }, o.label));
+              });
+            } else if (readStep === 1) {
+              ctrl.append(
+                el("button", {
+                  type: "button", class: "move-chip", "data-next-action": "true",
+                  onclick: () => {
+                    pushHistory();
+                    readStep = 2;
+                    msg = "Yes! Plug $x = -3$ and $y = -6$ into $y = 2x$: $-6 = 2(-3) \\implies -6 = -6$ ✓. Point $P$ lies right on the line!";
+                    tone = "teal";
+                    render();
+                  }
+                }, "Yes — (−3, −6) is on y = 2x"),
+                el("button", {
+                  type: "button", class: "move-chip",
+                  onclick: () => {
+                    pushHistory();
+                    msg = "Double-check by plugging in! Put $x = -3$ and $y = -6$ into $y = 2x$: what is $2(-3)$?";
+                    tone = "amber";
+                    render();
+                  }
+                }, "No — not on y = 2x")
+              );
+            }
+            return;
+          }
+
+          ctrl.append(
+            el("span", { class: "muted", style: "font-size:0.84rem;" }, `Cursor (${cursor.x}, ${cursor.y}):`),
+            el("button", { type: "button", class: "move-chip", onclick: () => nudgeCursor(-1, 0), "aria-label": "Move cursor left" }, "←"),
+            el("button", { type: "button", class: "move-chip", onclick: () => nudgeCursor(0, 1), "aria-label": "Move cursor up" }, "↑"),
+            el("button", { type: "button", class: "move-chip", onclick: () => nudgeCursor(0, -1), "aria-label": "Move cursor down" }, "↓"),
+            el("button", { type: "button", class: "move-chip", onclick: () => nudgeCursor(1, 0), "aria-label": "Move cursor right" }, "→"),
+            el("button", {
+              type: "button",
+              class: "btn btn-sm btn-primary",
+              "data-next-action": !done ? "true" : null,
+              onclick: () => plotPoint(cursor.x, cursor.y, customMode)
+            }, "Plot Point")
+          );
+        },
+        buildExplore: (ex) => {
+          const xInp = el("input", { class: "math-input", type: "number", min: "-8", max: "8", step: "1", value: String(cursor.x), style: "width:70px;", "aria-label": "Custom x coordinate" });
+          const yInp = el("input", { class: "math-input", type: "number", min: "-8", max: "8", step: "1", value: String(cursor.y), style: "width:70px;", "aria-label": "Custom y coordinate" });
+          const go = el("button", {
+            type: "button", class: "btn btn-sm btn-primary",
+            onclick: () => {
+              const xv = parseInt(xInp.value, 10);
+              const yv = parseInt(yInp.value, 10);
+              if (Number.isNaN(xv) || Number.isNaN(yv)) return;
+              plotPoint(xv, yv, true);
+            }
+          }, "Plot Point");
+          ex.append(el("span", { class: "muted" }, "x:"), xInp, el("span", { class: "muted" }, "y:"), yInp, go);
+        }
+      });
+    }
+
+    const cleanKey = attachCtrlZ(shell, undo);
+    const arrowHandler = (e) => {
+      if (!shell.contains(document.activeElement)) return;
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (MISSIONS[mIdx].kind === "read-verify" && !customMode) return;
+      if (e.key === "ArrowLeft") { e.preventDefault(); nudgeCursor(-1, 0); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); nudgeCursor(1, 0); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); nudgeCursor(0, 1); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); nudgeCursor(0, -1); }
+      else if (e.key === "Enter" && tag === "svg") { e.preventDefault(); plotPoint(cursor.x, cursor.y, customMode); }
+    };
+    document.addEventListener("keydown", arrowHandler);
+    loadM(mIdx);
+    container.append(shell);
+    return {
+      loadMission: loadM,
+      toggleExplore: (v) => { exploreOpen = typeof v === "boolean" ? v : !exploreOpen; render(); },
+      reset: () => loadM(mIdx),
+      undo,
+      destroy: () => { cleanKey(); document.removeEventListener("keydown", arrowHandler); container.innerHTML = ""; }
     };
   }
 
@@ -3996,6 +5022,7 @@
   registry.set("U7.M1", createU7M1);
   registry.set("U7.M2", createU7M2);
   registry.set("U7.M3", createU7M3);
+  registry.set("U8.M0", createU8M0);
   registry.set("U8.M1", createU8M1);
   registry.set("U8.M2", createU8M2);
   registry.set("U9.M1", createU9M1);
