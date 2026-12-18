@@ -45,8 +45,8 @@
         <span class="sync-status-dot" aria-hidden="true"></span>
         <span class="sync-status-label">Local Only</span>
       </button>
-      <button id="btn-arith-top" class="btn btn-sm btn-indigo" type="button" aria-label="Open Arithmetic Drills">
-        <svg class="icon" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      <button id="btn-arith-top" class="btn btn-sm" type="button" aria-label="Open Arithmetic Drills">
+        <svg class="icon" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="8" y2="10.01"/><line x1="12" y1="10" x2="12" y2="10.01"/><line x1="16" y1="10" x2="16" y2="10.01"/><line x1="8" y1="14" x2="8" y2="14.01"/><line x1="12" y1="14" x2="12" y2="14.01"/><line x1="16" y1="14" x2="16" y2="14.01"/><line x1="8" y1="18" x2="16" y2="18"/></svg>
         <span>Arithmetic Drills</span>
       </button>
       <button id="btn-ref-drawer" class="btn btn-sm" type="button" aria-label="Open Reference Card">
@@ -72,10 +72,6 @@
           <button class="nav-item active" data-nav="today" type="button">
             <span>Today's Session</span>
             <span id="nav-today-badge" class="badge">0/5</span>
-          </button>
-          <button class="nav-item" data-nav="arith" type="button">
-            <span>Arithmetic Drills</span>
-            <span class="badge badge-indigo">+ − × ÷</span>
           </button>
         </div>
       </div>
@@ -461,7 +457,6 @@
           const target = btn.dataset.nav;
           const isActive =
             (target === "today" && state.view === "today") ||
-            (target === "arith" && state.view === "arith") ||
             (target === "assess-hub" && state.view === "assess-hub") ||
             (target === `assess:${state.assessId}:${state.assessForm}` && state.view === "assess");
           btn.classList.toggle("active", isActive);
@@ -1487,7 +1482,7 @@
             <div class="session-step ${ds.arithDone ? "done" : ""}">
               <div>
                 <strong>2. Arithmetic Drill (~3 min)</strong>
-                <div class="muted" style="font-size:0.88rem;">Answer 10 quick problems — you choose the operations and whether to include negatives</div>
+                <div class="muted" style="font-size:0.88rem;">Answer 15 quick problems — you choose the operations and whether to include negatives</div>
               </div>
               <button class="btn btn-sm ${ds.arithDone ? "" : "btn-primary"}" id="step-arith" type="button">${ds.arithDone ? "Done · Practice More" : "Start Drill"}</button>
             </div>

@@ -8,7 +8,7 @@
 
   const SETTINGS_KEY = "pa_arith_settings_v1";
   const LOG_EVERY = 10;
-  const DAILY_GOAL = 10; // problems needed to check off today's arithmetic step
+  const DAILY_GOAL = 15; // problems needed to check off today's arithmetic task
   const OP_LABELS = { add: "+ Add", sub: "− Subtract", mul: "× Multiply", div: "÷ Divide" };
   const RANGES = [
     { value: 12, label: "Small (up to 12)" },
@@ -310,19 +310,15 @@
         if (prof && prof.dailySession && !prof.dailySession.arithDone) {
           prof.dailySession.arithDone = true;
           Sync.saveProfile(prof);
-          showGoalToast();
+          const t = document.getElementById("toast");
+          if (t) {
+            t.textContent = "Daily arithmetic drill complete!";
+            t.classList.remove("hidden");
+            clearTimeout(t._timer);
+            t._timer = setTimeout(() => t.classList.add("hidden"), 2600);
+          }
         }
       } catch (_) {}
-      if (opts && typeof opts.onMilestone === "function") opts.onMilestone();
-    }
-
-    function showGoalToast() {
-      const t = document.getElementById("toast");
-      if (!t) return;
-      t.textContent = "Daily arithmetic drill complete!";
-      t.classList.remove("hidden");
-      clearTimeout(t._timer);
-      t._timer = setTimeout(() => t.classList.add("hidden"), 2600);
     }
 
     function record(ok) {
