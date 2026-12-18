@@ -32,7 +32,10 @@
         <div id="drill-profile-menu-dropdown" class="profile-menu-dropdown hidden" role="menu"></div>
       </div>
       <div style="display:flex; gap:0.35rem; align-items:center;">
-        <button id="drill-sync-now-btn" class="btn btn-sm hidden" type="button" aria-label="Sync progress now">Sync Now</button>
+        <button id="drill-sync-now-btn" class="sync-status-pill is-local no-print" type="button" aria-label="Sync status: Local Only">
+          <span class="sync-status-dot" aria-hidden="true"></span>
+          <span class="sync-status-label">Local Only</span>
+        </button>
         <button id="drill-sync-btn" class="btn btn-sm" type="button" aria-label="Export Sync Code and QR">Sync</button>
         <button id="drill-theme-btn" class="btn btn-icon btn-ghost" type="button" aria-label="Toggle dark mode" aria-pressed="false">
           <svg id="drill-theme-icon" class="icon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
@@ -67,6 +70,7 @@
       <div style="display:flex; gap:0.35rem; align-items:center; flex-wrap:wrap;">
         <button id="btn-sanity-toggle" class="btn btn-sm" type="button" aria-pressed="false">Sanity Check (No Typing)</button>
         <button id="btn-sprint-toggle" class="btn btn-sm btn-indigo" type="button">60s Sprint</button>
+        <button id="btn-arith-toggle" class="btn btn-sm" type="button" aria-pressed="false">Arithmetic</button>
         <button id="btn-hide-timer" class="btn btn-sm" type="button" aria-pressed="false">Hide Timer</button>
       </div>
     </div>
@@ -116,6 +120,9 @@
       </div>
     </main>
 
+    <!-- Arithmetic Drills (four operations + negative toggles) -->
+    <div id="arith-host" class="arith-host hidden"></div>
+
     <!-- Fixed Bottom Math Keypad with Safe-Area Padding -->
     <section id="drill-keypad-dock" class="drill-keypad-dock" aria-label="Math Keypad">
       <div id="drill-context-row" class="drill-context-row"></div>
@@ -151,6 +158,7 @@
   <script src="./engine.js"></script>
   <script src="./sync.js"></script>
   <script src="./widgets.js"></script>
+  <script src="./arith-drill.js"></script>
   <script>
     (function () {
       "use strict";
@@ -199,6 +207,60 @@
             : '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>';
       }
 
+      let drillSyncInFlight = false;
+      let drillSyncCooldownUntil = 0;
+      let drillSyncCooldownTimer = null;
+
+      function formatDrillSyncTime(ts) {
+        if (!ts) return "";
+        const d = new Date(ts);
+        const now = new Date();
+        const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+        return sameDay
+          ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+          : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      }
+
+      function updateDrillSyncStatusPill() {
+        const pill = document.getElementById("drill-sync-now-btn");
+        if (!pill || typeof Sync.getSyncStatus !== "function") return;
+        const st = Sync.getSyncStatus();
+        const labelEl = pill.querySelector(".sync-status-label");
+        const setLabel = (txt) => {
+          if (labelEl) labelEl.textContent = txt;
+          else pill.textContent = txt;
+        };
+        const inCooldown = Date.now() < drillSyncCooldownUntil;
+
+        pill.classList.remove("is-synced", "is-pending", "is-syncing", "is-local");
+        if (!st.configured) {
+          pill.classList.add("is-local");
+          setLabel("Local Only");
+          pill.title = "Local Only — progress is saved on this device";
+          pill.setAttribute("aria-label", "Sync status: Local Only");
+          pill.setAttribute("aria-disabled", "true");
+        } else if (drillSyncInFlight || st.syncing) {
+          pill.classList.add("is-syncing");
+          setLabel("Syncing...");
+          pill.title = "Syncing progress...";
+          pill.setAttribute("aria-label", "Syncing progress");
+          pill.setAttribute("aria-disabled", "true");
+        } else if (st.pendingCount > 0) {
+          pill.classList.add("is-pending");
+          setLabel(`Pending (${st.pendingCount})`);
+          pill.title = `${st.pendingCount} item${st.pendingCount === 1 ? "" : "s"} waiting to sync — tap to sync now`;
+          pill.setAttribute("aria-label", `Pending ${st.pendingCount} items. Tap to sync now`);
+          pill.setAttribute("aria-disabled", inCooldown ? "true" : "false");
+        } else {
+          pill.classList.add("is-synced");
+          setLabel("Synced");
+          const lastStr = st.lastSyncAt ? `Last synced ${formatDrillSyncTime(st.lastSyncAt)} — tap to sync now` : "Connected — tap to sync now";
+          pill.title = lastStr;
+          pill.setAttribute("aria-label", st.lastSyncAt ? `Synced, last synced ${formatDrillSyncTime(st.lastSyncAt)}. Tap to sync now` : "Synced. Tap to sync now");
+          pill.setAttribute("aria-disabled", inCooldown ? "true" : "false");
+        }
+      }
+
       function updateProfileUi() {
         const meta = Sync.getMeta();
         const ids = Sync.getProfileIds(meta);
@@ -208,10 +270,7 @@
         pill.className = "profile-pill " + colorClass + (pid ? "" : " hidden");
         document.getElementById("drill-profile-name").textContent =
           (pid && meta.profiles && meta.profiles[pid] && meta.profiles[pid].name) || "Learner";
-        const syncNowBtn = document.getElementById("drill-sync-now-btn");
-        if (syncNowBtn) {
-          syncNowBtn.classList.toggle("hidden", !(meta.webhookUrl && meta.familyToken));
-        }
+        updateDrillSyncStatusPill();
         renderDrillMentorNote();
       }
 
@@ -526,7 +585,11 @@
         fb.innerHTML = "";
 
         if (res.status === "correct") {
-          const updatedSt = Sync.recordPracticeResult(state.skillId, true, null, false, { guessing });
+          const updatedSt = Sync.recordPracticeResult(state.skillId, true, null, false, {
+            guessing,
+            device: "Phone",
+            skipPartial: state.sprintActive
+          });
           document.getElementById("drill-box-badge").textContent = `Level ${updatedSt.leitnerBox || 1}`;
           document.getElementById("drill-streak-badge").textContent = `Streak ${updatedSt.streak || 0}`;
           populateSkillSelect();
@@ -574,7 +637,11 @@
         } else if (res.status === "needs_simplify") {
           fb.textContent = res.feedback;
         } else if (res.status === "incorrect") {
-          const updatedSt = Sync.recordPracticeResult(state.skillId, false, res.misconceptionTag, false, { guessing });
+          const updatedSt = Sync.recordPracticeResult(state.skillId, false, res.misconceptionTag, false, {
+            guessing,
+            device: "Phone",
+            skipPartial: state.sprintActive
+          });
           document.getElementById("drill-box-badge").textContent = `Level ${updatedSt.leitnerBox || 1}`;
           document.getElementById("drill-streak-badge").textContent = `Streak ${updatedSt.streak || 0}`;
           if (state.sprintActive) state.sprintAttempts++;
@@ -745,6 +812,25 @@
         const unitLabel = state.sanityUnit === "mixed" ? "Mixed Units" : `Unit ${state.sanityUnit}`;
         const timeText = state.hideTimer ? "Timer Hidden" : `${state.sanityElapsedSec}s`;
 
+        const prof = Sync.getProfile();
+        if (prof) {
+          const now = new Date();
+          const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+          if (Array.isArray(prof.activeDays) && !prof.activeDays.includes(todayIso)) {
+            prof.activeDays.push(todayIso);
+            prof.activeDays.sort();
+            Sync.saveProfile(prof);
+          }
+        }
+        Sync.enqueue({
+          device: "Phone",
+          eventType: "Drill",
+          subSkill: state.sanityUnit === "mixed" ? "Sanity-Mixed" : `Sanity-U${state.sanityUnit}`,
+          reps: state.sanityTotal,
+          accuracy: state.sanityTotal > 0 ? Number((state.sanityCorrect / state.sanityTotal).toFixed(2)) : 0,
+          topMisconception: state.hideTimer ? "untimed_sanity" : ""
+        });
+
         const host = document.getElementById("sanity-summary-host");
         host.classList.remove("hidden");
         host.innerHTML = `
@@ -883,6 +969,10 @@
       }
 
       function enterDrillProfile(pid, forcePull) {
+        const prevMeta = Sync.getMeta();
+        if (prevMeta.activeProfile && prevMeta.activeProfile !== pid) {
+          Sync.flushPartialPractice(null, { device: "Phone" });
+        }
         Sync.setActiveProfile(pid);
         try { sessionStorage.setItem("pa_drill_picked_v1", "1"); } catch (_) {}
         closeDrillModal();
@@ -1290,31 +1380,52 @@
       const drillSyncNowBtn = document.getElementById("drill-sync-now-btn");
       if (drillSyncNowBtn) {
         drillSyncNowBtn.addEventListener("click", async () => {
-          if (drillSyncNowBtn.disabled) return;
-          drillSyncNowBtn.disabled = true;
-          drillSyncNowBtn.textContent = "Syncing...";
-          const cooldownTimer = setTimeout(() => {
-            drillSyncNowBtn.disabled = false;
+          if (typeof Sync.getSyncStatus !== "function") return;
+          const st = Sync.getSyncStatus();
+          if (!st.configured || drillSyncInFlight || Date.now() < drillSyncCooldownUntil) return;
+
+          drillSyncInFlight = true;
+          drillSyncCooldownUntil = Date.now() + 10000;
+          clearTimeout(drillSyncCooldownTimer);
+          drillSyncCooldownTimer = setTimeout(() => {
+            updateDrillSyncStatusPill();
           }, 10000);
+          updateDrillSyncStatusPill();
+
           try {
+            const flushed = await Sync.flushQueue({ force: true });
             const res = await Sync.pullRemoteState({ force: true, nocache: true });
             if (res && res.noteChanged && !res.updated) {
               const note = Sync.getMentorNote();
               showToast(note.visible ? "Note from your weekly check-in updated" : "Weekly check-in note cleared");
             } else if (res && !res.updated && !res.noteChanged) {
-              if (res.ok) showToast("Already up to date");
-              else if (res.reason === "offline_or_unconfigured") showToast("Sync is offline or not configured");
-              else showToast("Could not reach sync sheet — try again later");
+              if (res.ok) showToast(flushed > 0 ? "Progress synced" : "Already up to date");
+              else if (res.reason === "offline_or_unconfigured") {
+                if (flushed > 0) showToast("Queued progress synced");
+                else showToast("Sync is offline or not configured");
+              } else {
+                showToast("Could not reach sync sheet — try again later");
+              }
             }
           } catch (_) {
             showToast("Could not reach sync sheet — try again later");
-            clearTimeout(cooldownTimer);
-            drillSyncNowBtn.disabled = false;
+            clearTimeout(drillSyncCooldownTimer);
+            drillSyncCooldownUntil = 0;
           } finally {
-            drillSyncNowBtn.textContent = "Sync Now";
+            drillSyncInFlight = false;
+            updateDrillSyncStatusPill();
           }
         });
       }
+
+      if (typeof Sync.registerBeforeUnloadFlush === "function") {
+        Sync.registerBeforeUnloadFlush(() => {
+          Sync.flushPartialPractice(null, { device: "Phone", deferFlush: true });
+          if (state.arithInstance) state.arithInstance.flush();
+        });
+      }
+
+      window.addEventListener("pa:sync-status", updateDrillSyncStatusPill);
 
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") {
@@ -1347,11 +1458,17 @@
       });
 
       document.getElementById("skill-select").addEventListener("change", (e) => {
+        if (e.target.value !== state.skillId) {
+          Sync.flushPartialPractice(state.skillId, { device: "Phone" });
+        }
         state.skillId = e.target.value;
         loadProblem();
       });
 
       document.getElementById("btn-sprint-toggle").addEventListener("click", () => {
+        if (!state.sprintActive) {
+          Sync.flushPartialPractice(null, { device: "Phone" });
+        }
         if (state.sprintActive) stopSprint(false);
         else startSprint();
       });
@@ -1363,9 +1480,36 @@
         if (state.sprintActive || state.sanityActive) updateSprintBar();
       });
 
+      document.getElementById("btn-arith-toggle").addEventListener("click", (e) => {
+        const btn = e.currentTarget;
+        if (!state.arithInstance) {
+          if (state.sanityActive) exitSanityCheck();
+          if (state.sprintActive) stopSprint(false);
+          Sync.flushPartialPractice(null, { device: "Phone" });
+          closeDrillPinPopover();
+          document.body.classList.add("arith-mode");
+          document.getElementById("arith-host").classList.remove("hidden");
+          state.arithInstance = ArithDrill.mount(document.getElementById("arith-host"), { device: "Phone", keypad: true });
+          btn.textContent = "Back to Drills";
+          btn.setAttribute("aria-pressed", "true");
+          btn.classList.add("btn-indigo");
+        } else {
+          state.arithInstance.destroy();
+          state.arithInstance = null;
+          document.body.classList.remove("arith-mode");
+          document.getElementById("arith-host").classList.add("hidden");
+          btn.textContent = "Arithmetic";
+          btn.setAttribute("aria-pressed", "false");
+          btn.classList.remove("btn-indigo");
+        }
+      });
+
       document.getElementById("btn-sanity-toggle").addEventListener("click", () => {
         if (state.sanityActive) exitSanityCheck();
-        else startSanityCheck();
+        else {
+          Sync.flushPartialPractice(null, { device: "Phone" });
+          startSanityCheck();
+        }
       });
 
       document.getElementById("sanity-unit-select").addEventListener("change", () => {
@@ -1487,6 +1631,7 @@
       document.getElementById("drill-pin-btn").addEventListener("click", () => {
         if (!state.problem) return;
         const { pin } = Sync.addPin({
+          device: "Phone",
           skill: state.problem.skill,
           seed: state.problem.seed,
           mode: "drill",
@@ -1509,6 +1654,7 @@
       // Physical keyboard support (for tablets/desktops) while keeping native mobile keyboards suppressed
       document.addEventListener("keydown", (e) => {
         if (state.sanityActive) return;
+        if (state.arithInstance) return;
         if (!state.problem || state.problem.inputType === "choice4" || state.problem.inputType === "multi_select") return;
         if (e.target && (e.target.tagName === "SELECT" || e.target.tagName === "INPUT")) return;
         if (e.key === "Enter") {

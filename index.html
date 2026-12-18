@@ -41,9 +41,9 @@
     </div>
 
     <div class="topbar-right">
-      <button id="btn-sync-now" class="btn btn-sm hidden" type="button" aria-label="Sync progress now">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-        <span>Sync Now</span>
+      <button id="btn-sync-now" class="sync-status-pill is-local no-print" type="button" aria-label="Sync status: Local Only">
+        <span class="sync-status-dot" aria-hidden="true"></span>
+        <span class="sync-status-label">Local Only</span>
       </button>
       <button id="btn-ref-drawer" class="btn btn-sm" type="button" aria-label="Open Reference Card">
         <svg class="icon" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
@@ -68,6 +68,10 @@
           <button class="nav-item active" data-nav="today" type="button">
             <span>Today's Session</span>
             <span id="nav-today-badge" class="badge">0/4</span>
+          </button>
+          <button class="nav-item" data-nav="arith" type="button">
+            <span>Arithmetic Drills</span>
+            <span class="badge badge-indigo">+ − × ÷</span>
           </button>
         </div>
       </div>
@@ -139,6 +143,7 @@
   <script src="./lessons-u3-u5.js"></script>
   <script src="./lessons-u6-u9.js"></script>
   <script src="./widgets.js"></script>
+  <script src="./arith-drill.js"></script>
   <script src="./optional-content.js"></script>
   <script>
     (function () {
@@ -185,6 +190,89 @@
         overrideMinutes: null
       };
       let modalDismissible = true;
+      let activePracticeSession = null;
+      let manualSyncInFlight = false;
+      let manualSyncCooldownUntil = 0;
+      let manualSyncCooldownTimer = null;
+
+      function formatSyncTime(ts) {
+        if (!ts) return "";
+        const d = new Date(ts);
+        const now = new Date();
+        const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+        return sameDay
+          ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+          : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      }
+
+      function updateSyncStatusPill() {
+        const pill = document.getElementById("btn-sync-now");
+        if (!pill || typeof Sync.getSyncStatus !== "function") return;
+        const inAssessment = state.view === "assess";
+        pill.classList.toggle("hidden", inAssessment);
+        if (inAssessment) return;
+
+        const st = Sync.getSyncStatus();
+        const labelEl = pill.querySelector(".sync-status-label");
+        const setLabel = (txt) => {
+          if (labelEl) labelEl.textContent = txt;
+          else pill.textContent = txt;
+        };
+        const inCooldown = Date.now() < manualSyncCooldownUntil;
+
+        pill.classList.remove("is-synced", "is-pending", "is-syncing", "is-local");
+        if (!st.configured) {
+          pill.classList.add("is-local");
+          setLabel("Local Only");
+          pill.title = "Local Only — progress is saved in this browser";
+          pill.setAttribute("aria-label", "Sync status: Local Only");
+          pill.setAttribute("aria-disabled", "true");
+        } else if (manualSyncInFlight || st.syncing) {
+          pill.classList.add("is-syncing");
+          setLabel("Syncing...");
+          pill.title = "Syncing progress...";
+          pill.setAttribute("aria-label", "Syncing progress");
+          pill.setAttribute("aria-disabled", "true");
+        } else if (st.pendingCount > 0) {
+          pill.classList.add("is-pending");
+          setLabel(`Pending (${st.pendingCount})`);
+          pill.title = `${st.pendingCount} item${st.pendingCount === 1 ? "" : "s"} waiting to sync — click to sync now`;
+          pill.setAttribute("aria-label", `Pending ${st.pendingCount} items. Click to sync now`);
+          pill.setAttribute("aria-disabled", inCooldown ? "true" : "false");
+        } else {
+          pill.classList.add("is-synced");
+          setLabel("Synced");
+          const lastStr = st.lastSyncAt ? `Last synced ${formatSyncTime(st.lastSyncAt)} — click to sync now` : "Connected — click to sync now";
+          pill.title = lastStr;
+          pill.setAttribute("aria-label", st.lastSyncAt ? `Synced, last synced ${formatSyncTime(st.lastSyncAt)}. Click to sync now` : "Synced. Click to sync now");
+          pill.setAttribute("aria-disabled", inCooldown ? "true" : "false");
+        }
+      }
+
+      function completeLessonMilestone(skillId) {
+        if (!skillId) return false;
+        const prof = Sync.getProfile();
+        if (!prof.dailySession || typeof prof.dailySession !== "object") return false;
+        if (!Array.isArray(prof.dailySession.completedLessons)) {
+          prof.dailySession.completedLessons = [];
+        }
+        const alreadyLogged = prof.dailySession.completedLessons.includes(skillId);
+        prof.dailySession.conceptDone = true;
+        if (!alreadyLogged) {
+          prof.dailySession.completedLessons.push(skillId);
+          Sync.saveProfile(prof);
+          Sync.enqueue({
+            eventType: "Lesson",
+            subSkill: skillId,
+            reps: 1,
+            accuracy: "",
+            topMisconception: ""
+          });
+          return true;
+        }
+        Sync.saveProfile(prof);
+        return false;
+      }
 
       const mainEl = document.getElementById("main-stage");
       const sidebarEl = document.getElementById("sidebar");
@@ -316,13 +404,10 @@
         document.getElementById("profile-pill-name").textContent =
           (pid && meta.profiles && meta.profiles[pid] && meta.profiles[pid].name) || "Learner";
 
-        const syncNowBtn = document.getElementById("btn-sync-now");
-        if (syncNowBtn) {
-          syncNowBtn.classList.toggle("hidden", !(meta.webhookUrl && meta.familyToken));
-        }
+        const inAssessment = state.view === "assess";
+        updateSyncStatusPill();
 
         // Disable Reference Card during any Assessment / Practice Check (05 Section 4)
-        const inAssessment = state.view === "assess";
         refBtn.disabled = inAssessment;
         refBtn.classList.toggle("hidden", inAssessment);
         if (inAssessment) closeDrawer();
@@ -370,6 +455,7 @@
           const target = btn.dataset.nav;
           const isActive =
             (target === "today" && state.view === "today") ||
+            (target === "arith" && state.view === "arith") ||
             (target === "assess-hub" && state.view === "assess-hub") ||
             (target === `assess:${state.assessId}:${state.assessForm}` && state.view === "assess");
           btn.classList.toggle("active", isActive);
@@ -387,6 +473,11 @@
       // =====================================================================
 
       function enterPickedProfile(pid, forcePull) {
+        const prevMeta = Sync.getMeta();
+        if (prevMeta.activeProfile && prevMeta.activeProfile !== pid) {
+          Sync.flushPartialPractice(null, { device: "Desktop" });
+          activePracticeSession = null;
+        }
         Sync.setActiveProfile(pid);
         try { sessionStorage.setItem("pa_session_picked_v1", "1"); } catch (_) {}
         state.practice.problem = null;
@@ -1438,8 +1529,7 @@
           renderApp();
         });
         document.getElementById("step-concept").addEventListener("click", () => {
-          prof.dailySession.conceptDone = true;
-          Sync.saveProfile(prof);
+          completeLessonMilestone(nextSkill);
           state.view = "unit"; state.activeUnit = nextUnit; state.activeSkill = nextSkill; state.unitTab = "lesson";
           renderApp();
         });
@@ -1733,6 +1823,14 @@
               const latest = Sync.getProfile();
               latest.dailySession.warmupDone = true;
               Sync.saveProfile(latest);
+              const correctCount = state.warmup.results.filter(Boolean).length;
+              Sync.enqueue({
+                eventType: "WarmUp",
+                subSkill: "Daily Warm-Up",
+                reps: total,
+                accuracy: total > 0 ? Number((correctCount / total).toFixed(2)) : 0,
+                topMisconception: ""
+              });
             }
             state.warmup.index += 1;
             state.warmup.answered = false;
@@ -1750,7 +1848,7 @@
           if (!String(raw).trim()) return;
           const g = Engine.grade(prob, raw);
           const ok = g.status === "correct";
-          Sync.recordPracticeResult(prob.skill, ok, g.misconceptionTag, false);
+          Sync.recordPracticeResult(prob.skill, ok, g.misconceptionTag, false, { skipPartial: true });
           state.warmup.answered = true;
           state.warmup.lastGrade = g;
           state.warmup.results[idx] = ok;
@@ -2186,6 +2284,9 @@
           b.className = "preset-pill" + (sk === state.activeSkill ? " active" : "");
           b.textContent = `${sk}${st === "mastered" ? " ✓" : ""}`;
           b.addEventListener("click", () => {
+            if (state.unitTab === "practice" && sk !== state.activeSkill) {
+              Sync.flushPartialPractice(null, { device: "Desktop" });
+            }
             state.activeSkill = sk;
             state.practice.problem = null;
             state.practice.scratchpadLines = [];
@@ -2210,7 +2311,14 @@
           openFakeQuizModal(state.activeUnit);
         });
 
-        document.getElementById("tab-lesson").addEventListener("click", () => { state.unitTab = "lesson"; renderUnitView(); });
+        document.getElementById("tab-lesson").addEventListener("click", () => {
+          if (state.unitTab === "practice") {
+            Sync.flushPartialPractice(null, { device: "Desktop" });
+            activePracticeSession = null;
+          }
+          state.unitTab = "lesson";
+          renderUnitView();
+        });
         document.getElementById("tab-practice").addEventListener("click", () => { destroyActiveLab(); state.unitTab = "practice"; state.practice.problem = null; state.practice.scratchpadLines = []; state.practice.scratchpadFeedback = null; renderUnitView(); });
 
         const body = document.getElementById("unit-body");
@@ -2768,11 +2876,28 @@
         const ctaBar = document.createElement("div");
         ctaBar.className = "practice-handoff-bar no-print";
         ctaBar.innerHTML = `<div><strong>Ready to lock this skill in?</strong><div class="muted" style="font-size:0.88rem;">Build a 5-streak or 85% accuracy in Mastery Practice.</div></div>`;
+        const ctaActions = document.createElement("div");
+        ctaActions.style.cssText = "display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;";
+        const profNow = Sync.getProfile();
+        const isLessonDone = Array.isArray(profNow.dailySession?.completedLessons) && profNow.dailySession.completedLessons.includes(lesson.id);
+        const markDoneBtn = document.createElement("button");
+        markDoneBtn.type = "button";
+        markDoneBtn.className = "btn";
+        markDoneBtn.textContent = isLessonDone ? "Lesson Completed ✓" : "Mark Lesson Complete";
+        markDoneBtn.disabled = isLessonDone;
+        markDoneBtn.addEventListener("click", () => {
+          completeLessonMilestone(lesson.id);
+          markDoneBtn.textContent = "Lesson Completed ✓";
+          markDoneBtn.disabled = true;
+          updateHeaderAndSidebar();
+          showToast(`Lesson ${lesson.id} completed`);
+        });
         const ctaBtn = document.createElement("button");
         ctaBtn.type = "button";
         ctaBtn.className = "btn btn-primary";
         ctaBtn.textContent = "Start Mastery Practice →";
         ctaBtn.addEventListener("click", () => {
+          completeLessonMilestone(lesson.id);
           destroyActiveLab();
           state.unitTab = "practice";
           state.practice.problem = null;
@@ -2780,7 +2905,8 @@
           state.practice.scratchpadFeedback = null;
           renderUnitView();
         });
-        ctaBar.append(ctaBtn);
+        ctaActions.append(markDoneBtn, ctaBtn);
+        ctaBar.append(ctaActions);
         checkSec.append(ctaBar);
         body.append(checkSec);
       }
@@ -2842,6 +2968,25 @@
           onPin: handlePin,
           onRefresher: openRefresherDrawer
         });
+
+        const ctaBar = document.createElement("div");
+        ctaBar.className = "practice-handoff-bar no-print";
+        ctaBar.innerHTML = `<div><strong>Ready to practice?</strong><div class="muted" style="font-size:0.88rem;">Build a 5-streak or 85% accuracy in Mastery Practice.</div></div>`;
+        const ctaBtn = document.createElement("button");
+        ctaBtn.type = "button";
+        ctaBtn.className = "btn btn-primary";
+        ctaBtn.textContent = "Start Mastery Practice →";
+        ctaBtn.addEventListener("click", () => {
+          completeLessonMilestone(state.activeSkill);
+          destroyActiveLab();
+          state.unitTab = "practice";
+          state.practice.problem = null;
+          state.practice.scratchpadLines = [];
+          state.practice.scratchpadFeedback = null;
+          renderUnitView();
+        });
+        ctaBar.append(ctaBtn);
+        body.append(ctaBar);
       }
 
       function renderCounterexampleStrip(ce) {
@@ -2930,6 +3075,7 @@
         }
         const prob = state.practice.problem;
         const activeSkillKey = prob.skill;
+        activePracticeSession = { profileId: Sync.getMeta().activeProfile, skillId: activeSkillKey };
         const st = prof.skills[activeSkillKey] || { status: "unstarted", reps: 0, streak: 0, rollingWindow: [] };
         const accPct = st.rollingWindow.length
           ? Math.round((st.rollingWindow.filter(Boolean).length / st.rollingWindow.length) * 100)
@@ -4172,6 +4318,7 @@
           resDiv.scrollIntoView({ behavior: "smooth" });
           state.assessFormASubmitted = true;
           state.assessIsInteractiveFormA = false;
+          updateHeaderAndSidebar();
           checkSessionNudge();
         }
 
@@ -5457,8 +5604,19 @@
       // MAIN ROUTER & EVENT WIRING
       // =====================================================================
 
+      let activeArith = null;
+      function renderArithView() {
+        mainEl.innerHTML = '<div id="arith-host"></div>';
+        activeArith = ArithDrill.mount(document.getElementById("arith-host"), { device: "Desktop", keypad: false });
+      }
+
       function renderApp() {
+        if (activeArith) { activeArith.destroy(); activeArith = null; }
         destroyActiveLab();
+        if (activePracticeSession && (state.view !== "unit" || state.unitTab !== "practice")) {
+          Sync.flushPartialPractice(null, { device: "Desktop" });
+          activePracticeSession = null;
+        }
         if (state.view !== "assess") {
           state.assessIsInteractiveFormA = false;
           state.assessFormASubmitted = false;
@@ -5467,6 +5625,7 @@
         updateHeaderAndSidebar();
         if (state.view === "today") renderTodayView();
         else if (state.view === "warmup") renderWarmupView();
+        else if (state.view === "arith") renderArithView();
         else if (state.view === "unit") renderUnitView();
         else if (state.view === "assess-hub") renderAssessHub();
         else if (state.view === "assess") renderAssessView();
@@ -5579,6 +5738,8 @@
           const nav = btn.dataset.nav;
           if (nav === "today") {
             state.view = "today";
+          } else if (nav === "arith") {
+            state.view = "arith";
           } else if (nav === "assess-hub") {
             state.view = "assess-hub";
           } else if (nav.startsWith("assess:")) {
@@ -5637,33 +5798,40 @@
       }
 
       async function triggerManualSync(btnEl) {
-        if (!btnEl || btnEl.disabled) return;
-        const labelSpan = btnEl.querySelector("span");
-        const setLabel = (txt) => {
-          if (labelSpan) labelSpan.textContent = txt;
-          else btnEl.textContent = txt;
-        };
-        btnEl.disabled = true;
-        setLabel("Syncing...");
-        const cooldownTimer = setTimeout(() => {
-          btnEl.disabled = false;
+        if (!btnEl || typeof Sync.getSyncStatus !== "function") return;
+        const st = Sync.getSyncStatus();
+        if (!st.configured || manualSyncInFlight || Date.now() < manualSyncCooldownUntil) return;
+
+        manualSyncInFlight = true;
+        manualSyncCooldownUntil = Date.now() + 10000;
+        clearTimeout(manualSyncCooldownTimer);
+        manualSyncCooldownTimer = setTimeout(() => {
+          updateSyncStatusPill();
         }, 10000);
+        updateSyncStatusPill();
+
         try {
+          const flushed = await Sync.flushQueue({ force: true });
           const res = await Sync.pullRemoteState({ force: true, nocache: true });
           if (res && res.noteChanged && !res.updated) {
             const note = Sync.getMentorNote();
             showToast(note.visible ? "Note from your weekly check-in updated" : "Weekly check-in note cleared");
           } else if (res && !res.updated && !res.noteChanged) {
-            if (res.ok) showToast("Already up to date");
-            else if (res.reason === "offline_or_unconfigured") showToast("Sync is offline or not configured");
-            else showToast("Could not reach sync sheet — try again later");
+            if (res.ok) showToast(flushed > 0 ? "Progress synced" : "Already up to date");
+            else if (res.reason === "offline_or_unconfigured") {
+              if (flushed > 0) showToast("Queued progress synced");
+              else showToast("Sync is offline or not configured");
+            } else {
+              showToast("Could not reach sync sheet — try again later");
+            }
           }
         } catch (_) {
           showToast("Could not reach sync sheet — try again later");
-          clearTimeout(cooldownTimer);
-          btnEl.disabled = false;
+          clearTimeout(manualSyncCooldownTimer);
+          manualSyncCooldownUntil = 0;
         } finally {
-          setLabel("Sync Now");
+          manualSyncInFlight = false;
+          updateSyncStatusPill();
         }
       }
 
@@ -5680,6 +5848,15 @@
       if (topSyncBtn) {
         topSyncBtn.addEventListener("click", () => triggerManualSync(topSyncBtn));
       }
+
+      if (typeof Sync.registerBeforeUnloadFlush === "function") {
+        Sync.registerBeforeUnloadFlush(() => {
+          Sync.flushPartialPractice(null, { device: "Desktop", deferFlush: true });
+          if (activeArith) activeArith.flush();
+        });
+      }
+
+      window.addEventListener("pa:sync-status", updateSyncStatusPill);
 
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") {
@@ -5718,6 +5895,7 @@
         const profileIds = Sync.getProfileIds();
         if (profileIds.length === 0) {
           updateThemeUi();
+          updateSyncStatusPill();
           showFirstTimeNamePrompt({ dismissible: false });
         } else if (profileIds.length === 1) {
           Sync.setActiveProfile(profileIds[0]);
@@ -5733,6 +5911,7 @@
           try { picked = sessionStorage.getItem("pa_session_picked_v1") === "1"; } catch (_) {}
           if (!picked && !initRes.learnerId) {
             updateThemeUi();
+            updateSyncStatusPill();
             showProfilePicker({ dismissible: false });
           } else {
             renderApp();

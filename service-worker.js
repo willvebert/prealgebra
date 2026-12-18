@@ -4,7 +4,7 @@
  */
 "use strict";
 
-const CACHE_NAME = "pa-suite-v2.2.0";
+const CACHE_NAME = "pa-suite-v2.4.0";
 
 const PRECACHE_URLS = [
   "./",
@@ -17,6 +17,7 @@ const PRECACHE_URLS = [
   "./lessons-u3-u5.js",
   "./lessons-u6-u9.js",
   "./widgets.js",
+  "./arith-drill.js",
   "./sync.js",
   "./optional-content.js",
   "./vendor/qr-svg.min.js",
@@ -78,8 +79,13 @@ self.addEventListener("message", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
-  // Network-only bypass for external origins (e.g., script.google.com / script.googleusercontent.com)
-  if (url.origin !== self.location.origin) {
+  // Network-only bypass for external origins (strictly never cache Apps Script endpoints)
+  if (
+    url.origin !== self.location.origin ||
+    url.hostname === "script.google.com" ||
+    url.hostname === "script.googleusercontent.com" ||
+    url.hostname.endsWith(".googleusercontent.com")
+  ) {
     event.respondWith(fetch(event.request));
     return;
   }

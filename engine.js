@@ -8866,6 +8866,306 @@
   }
 
   // =========================================================================
+  // 10B. ARITHMETIC DRILL GENERATOR (Four Basic Operations + Negative Toggles)
+  // =========================================================================
+
+  const ARITHMETIC_OPS = ["add", "sub", "mul", "div"];
+
+  function buildArithmeticProblem(seed, mode, op, spec) {
+    const promptTextMap = {
+      add: "Compute the sum:",
+      sub: "Compute the difference:",
+      mul: "Compute the product:",
+      div: "Compute the quotient:"
+    };
+    const ans = spec.ans;
+    const misc = [];
+    if (ans !== 0) {
+      misc.push({
+        tag: "sign_error",
+        match: String(-ans),
+        feedback: spec.signFeedback || "Check the sign of your answer."
+      });
+    }
+    if (Array.isArray(spec.extraMisconceptions)) {
+      for (const m of spec.extraMisconceptions) misc.push(m);
+    }
+    return {
+      id: `ARITH:${seed}`,
+      skill: "ARITH",
+      operation: op,
+      unit: 0,
+      seed,
+      mode: mode || "drill",
+      variant: op,
+      allowCalculator: false,
+      hasPiKey: false,
+      embedGrid: false,
+      inputType: "numeric",
+      promptText: promptTextMap[op] || "Compute:",
+      promptLatex: spec.promptLatex,
+      svgData: null,
+      answer: { type: "numeric", canonical: String(ans), latex: String(ans), variables: [], meta: {} },
+      hints: (spec.hints || []).map(cleanPlainMath),
+      steps: (spec.steps || []).map((st) => ({ latex: st.latex, annotation: cleanPlainMath(st.annotation) })),
+      misconceptions: misc.map((m) => ({ ...m, feedback: cleanPlainMath(m.feedback) })),
+      choices: null,
+      wordScaffold: null,
+      proofCheck: null,
+      brokenIndex: null,
+      readinessDomain: "A"
+    };
+  }
+
+  function generateArithmeticDrill(options = {}) {
+    const rawOps = Array.isArray(options.operations)
+      ? options.operations.filter((op) => ARITHMETIC_OPS.includes(op))
+      : [];
+    const ops = rawOps.length ? rawOps : ARITHMETIC_OPS.slice();
+    const negOperands = Boolean(options.negOperands);
+    const negResults = Boolean(options.negResults);
+    const parsedMax = Number(options.maxRange);
+    const addMax = Number.isFinite(parsedMax) && parsedMax >= 5 ? Math.min(100, Math.round(parsedMax)) : 20;
+    const mulMax = addMax <= 12 ? 12 : addMax >= 50 ? 15 : 12;
+
+    const seed = hashSeed(options.seed !== undefined ? options.seed : Date.now());
+    const rng = createRng(seed);
+    const mode = options.mode === "practice" ? "practice" : "drill";
+    const op = rng.pick(ops);
+
+    if (op === "add") {
+      let a, b, promptLatex;
+      if (!negOperands) {
+        a = rng.int(1, addMax);
+        b = rng.int(1, addMax);
+        promptLatex = `${a} + ${b}`;
+      } else if (!negResults) {
+        const pos = rng.int(2, addMax);
+        const negMag = rng.int(1, pos);
+        if (rng.next() < 0.5) {
+          a = -negMag;
+          b = pos;
+          promptLatex = `-${negMag} + ${pos}`;
+        } else {
+          a = pos;
+          b = -negMag;
+          promptLatex = `${pos} + (-${negMag})`;
+        }
+      } else {
+        const pattern = rng.weightedPick([
+          { value: "neg_pos", weight: 35 },
+          { value: "pos_neg", weight: 35 },
+          { value: "neg_neg", weight: 30 }
+        ]);
+        const m1 = rng.int(1, addMax);
+        const m2 = rng.int(1, addMax);
+        if (pattern === "neg_pos") {
+          a = -m1;
+          b = m2;
+          promptLatex = `-${m1} + ${m2}`;
+        } else if (pattern === "pos_neg") {
+          a = m1;
+          b = -m2;
+          promptLatex = `${m1} + (-${m2})`;
+        } else {
+          a = -m1;
+          b = -m2;
+          promptLatex = `-${m1} + (-${m2})`;
+        }
+      }
+      const ans = a + b;
+      const sameSign = (a >= 0 && b >= 0) || (a < 0 && b < 0);
+      return buildArithmeticProblem(seed, mode, "add", {
+        ans,
+        promptLatex,
+        signFeedback: sameSign
+          ? "Both numbers have the same sign, so add their magnitudes and keep that sign."
+          : "Opposite signs partially cancel—keep the sign of the number with the larger magnitude.",
+        hints: [
+          sameSign
+            ? `Hint 1 (First Move): Both terms share the same sign, so combine their magnitudes (${Math.abs(a)} + ${Math.abs(b)}).`
+            : `Hint 1 (First Move): Find the difference between ${Math.max(Math.abs(a), Math.abs(b))} and ${Math.min(Math.abs(a), Math.abs(b))}.`,
+          `Hint 2 (Halfway Checkpoint): Keep the sign of the larger magnitude (${Math.abs(a) >= Math.abs(b) ? (a < 0 ? "negative" : "positive") : (b < 0 ? "negative" : "positive")}).`
+        ],
+        steps: [
+          { latex: promptLatex, annotation: "Combine the two numbers." },
+          { latex: `${ans}`, annotation: `Sum is ${ans}.` }
+        ],
+        extraMisconceptions: negOperands && a < 0 && b < 0 ? [
+          { tag: "double_neg_add_trap", match: String(Math.abs(a) + Math.abs(b)), feedback: "Adding two negative numbers stays negative—two negatives make a positive only when multiplying or dividing." }
+        ] : []
+      });
+    }
+
+    if (op === "sub") {
+      let a, b, promptLatex;
+      if (!negOperands && !negResults) {
+        a = rng.int(2, addMax);
+        b = rng.int(1, a);
+        promptLatex = `${a} - ${b}`;
+      } else if (!negOperands && negResults) {
+        if (rng.next() < 0.7) {
+          b = rng.int(2, addMax);
+          a = rng.int(1, b - 1);
+        } else {
+          a = rng.int(2, addMax);
+          b = rng.int(1, a);
+        }
+        promptLatex = `${a} - ${b}`;
+      } else if (negOperands && !negResults) {
+        if (rng.next() < 0.5) {
+          a = rng.int(1, addMax);
+          const bAbs = rng.int(1, addMax);
+          b = -bAbs;
+          promptLatex = `${a} - (-${bAbs})`;
+        } else {
+          const bAbs = rng.int(2, addMax);
+          const aAbs = rng.int(1, bAbs);
+          a = -aAbs;
+          b = -bAbs;
+          promptLatex = `-${aAbs} - (-${bAbs})`;
+        }
+      } else {
+        const pattern = rng.weightedPick([
+          { value: "neg_minus_pos", weight: 30 },
+          { value: "pos_minus_neg", weight: 30 },
+          { value: "neg_minus_neg", weight: 25 },
+          { value: "pos_minus_bigger", weight: 15 }
+        ]);
+        if (pattern === "neg_minus_pos") {
+          const aAbs = rng.int(1, addMax);
+          const bAbs = rng.int(1, addMax);
+          a = -aAbs;
+          b = bAbs;
+          promptLatex = `-${aAbs} - ${bAbs}`;
+        } else if (pattern === "pos_minus_neg") {
+          a = rng.int(1, addMax);
+          const bAbs = rng.int(1, addMax);
+          b = -bAbs;
+          promptLatex = `${a} - (-${bAbs})`;
+        } else if (pattern === "neg_minus_neg") {
+          const aAbs = rng.int(1, addMax);
+          const bAbs = rng.int(1, addMax);
+          a = -aAbs;
+          b = -bAbs;
+          promptLatex = `-${aAbs} - (-${bAbs})`;
+        } else {
+          b = rng.int(2, addMax);
+          a = rng.int(1, b - 1);
+          promptLatex = `${a} - ${b}`;
+        }
+      }
+      const ans = a - b;
+      const rewritten = b < 0 ? `${a} + ${Math.abs(b)}` : `${a} + (-${b})`;
+      return buildArithmeticProblem(seed, mode, "sub", {
+        ans,
+        promptLatex,
+        signFeedback: b < 0
+          ? "Subtracting a negative is the same as adding its positive opposite."
+          : "Check which direction you move on the number line when subtracting.",
+        hints: [
+          b < 0
+            ? `Hint 1 (First Move): Rewrite subtracting a negative as adding: ${rewritten}.`
+            : `Hint 1 (First Move): Start at ${a} and move ${b} units left on the number line.`,
+          `Hint 2 (Halfway Checkpoint): Compute ${rewritten}.`
+        ],
+        steps: [
+          { latex: `${promptLatex} = ${rewritten}`, annotation: b < 0 ? "Subtracting a negative adds the opposite." : "Rewrite subtraction as adding the opposite." },
+          { latex: `${ans}`, annotation: `Difference is ${ans}.` }
+        ],
+        extraMisconceptions: b < 0 ? [
+          { tag: "sub_neg_sign_miss", match: String(a + b), feedback: `Subtracting (${b}) adds ${Math.abs(b)}: a - (-b) = a + b.` }
+        ] : []
+      });
+    }
+
+    if (op === "mul") {
+      let a, b;
+      if (!negOperands) {
+        a = rng.int(2, mulMax);
+        b = rng.int(2, mulMax);
+      } else if (!negResults) {
+        a = -rng.int(2, mulMax);
+        b = -rng.int(2, mulMax);
+      } else {
+        const pair = rng.weightedPick([
+          { value: [-1, 1], weight: 35 },
+          { value: [1, -1], weight: 35 },
+          { value: [-1, -1], weight: 30 }
+        ]);
+        a = pair[0] * rng.int(2, mulMax);
+        b = pair[1] * rng.int(2, mulMax);
+      }
+      const ans = a * b;
+      const promptLatex = `${fmtSignedNum(a)} \\times ${fmtSignedNum(b)}`;
+      const mag = Math.abs(a) * Math.abs(b);
+      return buildArithmeticProblem(seed, mode, "mul", {
+        ans,
+        promptLatex,
+        signFeedback: "Same signs give a positive product; opposite signs give a negative product.",
+        hints: [
+          `Hint 1 (First Move): Multiply the magnitudes first: ${Math.abs(a)} \\times ${Math.abs(b)}.`,
+          `Hint 2 (Halfway Checkpoint): ${Math.abs(a)} \\times ${Math.abs(b)} = ${mag}, and ${(a < 0) === (b < 0) ? "same signs give +" : "opposite signs give −"}.`
+        ],
+        steps: [
+          { latex: promptLatex, annotation: `Multiply magnitudes (${mag}) and apply sign rules.` },
+          { latex: `${ans}`, annotation: `Product is ${ans}.` }
+        ],
+        extraMisconceptions: [
+          { tag: "operation_swap", match: String(a + b), feedback: "Multiply the two numbers instead of adding them." }
+        ]
+      });
+    }
+
+    // op === "div"
+    const divisorMag = rng.int(2, mulMax);
+    const quotientMag = rng.int(2, mulMax);
+    let divisor, quotient;
+    if (!negOperands) {
+      divisor = divisorMag;
+      quotient = quotientMag;
+    } else if (!negResults) {
+      divisor = -divisorMag;
+      quotient = quotientMag;
+    } else {
+      const signCase = rng.weightedPick([
+        { value: "neg_pos", weight: 35 },
+        { value: "pos_neg", weight: 35 },
+        { value: "neg_neg", weight: 30 }
+      ]);
+      if (signCase === "neg_pos") {
+        divisor = divisorMag;
+        quotient = -quotientMag;
+      } else if (signCase === "pos_neg") {
+        divisor = -divisorMag;
+        quotient = -quotientMag;
+      } else {
+        divisor = -divisorMag;
+        quotient = quotientMag;
+      }
+    }
+    const dividend = divisor * quotient;
+    const promptLatex = `${dividend} \\div ${fmtSignedNum(divisor)}`;
+    return buildArithmeticProblem(seed, mode, "div", {
+      ans: quotient,
+      promptLatex,
+      signFeedback: "Same signs give a positive quotient; opposite signs give a negative quotient.",
+      hints: [
+        `Hint 1 (First Move): Ask what number times ${divisor} equals ${dividend}.`,
+        `Hint 2 (Halfway Checkpoint): |${dividend}| \\div |${divisor}| = ${quotientMag}, and ${(dividend < 0) === (divisor < 0) ? "same signs give +" : "opposite signs give −"}.`
+      ],
+      steps: [
+        { latex: promptLatex, annotation: `Divide ${Math.abs(dividend)} by ${divisorMag} and apply sign rules.` },
+        { latex: `${quotient}`, annotation: `Quotient is ${quotient}.` }
+      ],
+      extraMisconceptions: [
+        { tag: "fact_cluster_miss", match: String(quotient + 1), feedback: `Check your fact: ${divisor} × ${quotient + 1} = ${divisor * (quotient + 1)}, not ${dividend}.` },
+        { tag: "fact_cluster_miss", match: String(quotient - 1), feedback: `Check your fact: ${divisor} × ${quotient - 1} = ${divisor * (quotient - 1)}, not ${dividend}.` }
+      ]
+    });
+  }
+
+  // =========================================================================
   // 11. PUBLIC API EXPORT (window.Engine + CommonJS)
   // =========================================================================
 
@@ -8873,11 +9173,13 @@
     VERSION,
     SKILL_ORDER,
     SKILLS,
+    ARITHMETIC_OPS,
     createRng,
     hashSeed,
     normalizeInput,
     generate,
     generateTwin,
+    generateArithmeticDrill,
     grade,
     buildCounterexample,
     checkIntermediateStep,

@@ -102,7 +102,8 @@
       familyToken: "",
       mentorPinHash: syncPinHash(DEFAULT_PIN),
       nudgeMinutes: 35,
-      scratchpadOpen: {}
+      scratchpadOpen: {},
+      lastFlushAt: 0
     };
   }
 
@@ -262,7 +263,9 @@
     const meta = getMeta();
     if (!meta.profiles || !meta.profiles[profileId]) return meta;
     meta.activeProfile = profileId;
-    return saveMeta(meta);
+    saveMeta(meta);
+    emitSyncStatus();
+    return meta;
   }
 
   function switchProfile() {
@@ -638,6 +641,12 @@
     if (typeof prof.skills[skillId].guessedCorrect !== "number") {
       prof.skills[skillId].guessedCorrect = 0;
     }
+    if (typeof prof.skills[skillId].unloggedReps !== "number") {
+      prof.skills[skillId].unloggedReps = 0;
+    }
+    if (typeof prof.skills[skillId].lastMisconception !== "string") {
+      prof.skills[skillId].lastMisconception = "";
+    }
     return prof.skills[skillId];
   }
 
@@ -646,23 +655,40 @@
     markActiveToday(prof);
     const st = ensureSkillState(prof, skillId);
     const isGuessing = Boolean(options && options.guessing);
+    const skipPartial = Boolean(options && options.skipPartial);
+    const device = (options && options.device) || "Desktop";
     st.reps += 1;
+    if (!skipPartial) {
+      st.unloggedReps = (st.unloggedReps || 0) + 1;
+      if (misconceptionTag) {
+        st.lastMisconception = misconceptionTag;
+      }
+    }
 
     if (isCorrect && !guided && isGuessing) {
       st.guessedCorrect = (st.guessedCorrect || 0) + 1;
       if (st.status === "unstarted") {
         st.status = "practicing";
       }
-      saveProfile(prof);
       const acc = st.rollingWindow.length ? st.rollingWindow.filter(Boolean).length / st.rollingWindow.length : 0;
       if (st.reps % 5 === 0) {
+        const repsToLog = !skipPartial && st.unloggedReps > 0 ? st.unloggedReps : 5;
+        const topMisc = !skipPartial ? (st.lastMisconception || "") : "";
+        if (!skipPartial) {
+          st.unloggedReps = 0;
+          st.lastMisconception = "";
+        }
+        saveProfile(prof);
         enqueue({
+          device,
           eventType: "Practice",
           subSkill: skillId,
-          reps: 5,
+          reps: repsToLog,
           accuracy: Number(acc.toFixed(2)),
-          topMisconception: ""
+          topMisconception: topMisc
         });
+      } else {
+        saveProfile(prof);
       }
       return st;
     }
@@ -693,18 +719,64 @@
       st.status = guided ? "guided" : "practicing";
     }
 
-    saveProfile(prof);
-
     if (st.reps % 5 === 0 || hitMastered) {
+      const repsToLog = !skipPartial && st.unloggedReps > 0 ? st.unloggedReps : 5;
+      const topMisc = misconceptionTag || (!skipPartial ? st.lastMisconception : "") || "";
+      if (!skipPartial) {
+        st.unloggedReps = 0;
+        st.lastMisconception = "";
+      }
+      saveProfile(prof);
       enqueue({
+        device,
         eventType: "Practice",
         subSkill: skillId,
-        reps: 5,
+        reps: repsToLog,
         accuracy: Number(acc.toFixed(2)),
-        topMisconception: misconceptionTag || ""
+        topMisconception: topMisc
       });
+    } else {
+      saveProfile(prof);
     }
     return st;
+  }
+
+  function flushPartialPractice(skillId, options = {}) {
+    const prof = getProfile(options && options.profileId);
+    if (!prof || !prof.skills) return 0;
+    const targetIds = skillId ? [skillId] : Object.keys(prof.skills);
+    const pending = [];
+    let totalFlushed = 0;
+
+    for (const sk of targetIds) {
+      const st = prof.skills[sk];
+      if (!st || typeof st.unloggedReps !== "number" || st.unloggedReps <= 0) continue;
+      const reps = st.unloggedReps;
+      const acc = Array.isArray(st.rollingWindow) && st.rollingWindow.length
+        ? st.rollingWindow.filter(Boolean).length / st.rollingWindow.length
+        : (st.reps > 0 ? (st.correct || 0) / st.reps : 0);
+      const topMisconception = st.lastMisconception || "";
+      st.unloggedReps = 0;
+      st.lastMisconception = "";
+      totalFlushed += reps;
+      pending.push({
+        device: (options && options.device) || "Desktop",
+        eventType: "Practice",
+        subSkill: sk,
+        reps,
+        accuracy: Number(acc.toFixed(2)),
+        topMisconception
+      });
+    }
+
+    if (pending.length > 0) {
+      saveProfile(prof);
+      const enqueueOpts = { deferFlush: Boolean(options && options.deferFlush) };
+      for (const payload of pending) {
+        enqueue(payload, enqueueOpts);
+      }
+    }
+    return totalFlushed;
   }
 
   function recordLatency(a, b, ms) {
@@ -952,7 +1024,7 @@
     return `${ctx}: ${cleanNote}`.slice(0, 80);
   }
 
-  function addPin({ skill, seed, mode = "practice", variant = "", userAns = "", context = "Practice Mode", note = "" }) {
+  function addPin({ skill, seed, mode = "practice", variant = "", userAns = "", context = "Practice Mode", note = "", device = "Desktop" }) {
     const prof = getProfile();
     markActiveToday(prof);
     const cleanNote = String(note || "").trim().slice(0, 120);
@@ -976,6 +1048,7 @@
 
     const reviewLink = buildReviewUrl({ skill, seed, mode, variant, userAns, note: cleanNote });
     enqueue({
+      device,
       eventId,
       eventType: "Pin",
       subSkill: skill,
@@ -1124,14 +1197,23 @@
       window.history.replaceState({}, document.title, window.location.pathname);
     }
 
+    if (syncConnected) emitSyncStatus();
     const review = parseReviewQuery(window.location.search);
     return { syncConnected, learnerId, review };
   }
 
   // Offline Queue & CORS-Safe POST
+  const SYNC_TIMEOUT_MS = 20000;
+  const MAX_RETRY_AGE_MS = 30 * 86400000;
+  const MAX_BACKOFF_MS = 15 * 60 * 1000;
+  const beforeUnloadCallbacks = [];
+  let flushInFlight = null;
+  let pendingFlushAfterFlight = false;
+
   function getQueue() {
     try {
-      return JSON.parse(getLS().getItem(QUEUE_KEY) || "[]");
+      const parsed = JSON.parse(getLS().getItem(QUEUE_KEY) || "[]");
+      return Array.isArray(parsed) ? parsed : [];
     } catch (_) {
       return [];
     }
@@ -1141,7 +1223,28 @@
     getLS().setItem(QUEUE_KEY, JSON.stringify(q.slice(-200)));
   }
 
-  function enqueue(partial) {
+  function computeBackoffMs(attempts) {
+    const exp = Math.max(0, Math.min((Number(attempts) || 1) - 1, 10));
+    return Math.min(MAX_BACKOFF_MS, 30000 * Math.pow(2, exp));
+  }
+
+  function registerBeforeUnloadFlush(fn) {
+    if (typeof fn === "function" && !beforeUnloadCallbacks.includes(fn)) {
+      beforeUnloadCallbacks.push(fn);
+    }
+  }
+
+  function runBeforeUnloadCallbacks() {
+    for (const fn of beforeUnloadCallbacks) {
+      try {
+        fn();
+      } catch (_) {
+        // never block unload flush
+      }
+    }
+  }
+
+  function enqueue(partial, options = {}) {
     const meta = getMeta();
     if (!meta.webhookUrl) return false; // Silent pure-static no-op
     const prof = getProfile();
@@ -1160,59 +1263,200 @@
       reviewLink: partial.reviewLink || "",
       latestSyncCode: exportCode(prof.profileId),
       attempts: 0,
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      nextRetryAt: 0
     };
     const q = getQueue();
     q.push(payload);
     saveQueue(q);
-    if (typeof navigator !== "undefined" && navigator.onLine) {
-      flushQueue();
+    emitSyncStatus();
+    const isHidden = typeof document !== "undefined" && document.visibilityState === "hidden";
+    if (!(options && options.deferFlush) && typeof navigator !== "undefined" && navigator.onLine !== false) {
+      flushQueue({ fromEnqueue: true, keepalive: isHidden });
     }
     return true;
   }
 
-  async function flushQueue() {
+  async function sendQueueItem(webhookUrl, item, useKeepalive) {
+    const body = JSON.stringify(item);
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), SYNC_TIMEOUT_MS) : null;
+    try {
+      const fetchOpts = {
+        method: "POST",
+        redirect: "follow",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body
+      };
+      if (useKeepalive) fetchOpts.keepalive = true;
+      if (controller) fetchOpts.signal = controller.signal;
+      const res = await fetch(webhookUrl, fetchOpts);
+      const json = await res.json().catch(() => ({ ok: false }));
+      return Boolean(res.ok && json && json.ok);
+    } catch (_) {
+      return false;
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+  }
+
+  async function flushQueue(options = {}) {
     const meta = getMeta();
     if (!meta.webhookUrl || typeof fetch !== "function") return 0;
-    const q = getQueue();
-    if (!q.length) return 0;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return 0;
 
-    const remaining = [];
-    let sent = 0;
-    const maxAgeMs = 30 * 86400000;
-
-    for (const item of q) {
-      if (item.attempts >= 10 || Date.now() - (item.createdAt || Date.now()) > maxAgeMs) continue;
-      try {
-        const res = await fetch(meta.webhookUrl, {
-          method: "POST",
-          redirect: "follow",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify(item)
-        });
-        const json = await res.json().catch(() => ({ ok: false }));
-        if (res.ok && json && json.ok) {
-          sent++;
-        } else {
-          item.attempts = (item.attempts || 0) + 1;
-          remaining.push(item);
-        }
-      } catch (_) {
-        item.attempts = (item.attempts || 0) + 1;
-        remaining.push(item);
-      }
+    if (flushInFlight) {
+      if (options && options.fromEnqueue) pendingFlushAfterFlight = true;
+      return flushInFlight;
     }
-    saveQueue(remaining);
-    return sent;
+
+    const initialQueue = getQueue();
+    if (!initialQueue.length) return 0;
+
+    const force = Boolean(options && options.force);
+    const useKeepalive = Boolean(options && options.keepalive);
+
+    const task = (async () => {
+      const now = Date.now();
+      const sentIds = new Set();
+      const expiredIds = new Set();
+      const failedUpdates = new Map();
+      const readyItems = [];
+
+      for (const item of initialQueue) {
+        if (!item || typeof item !== "object") continue;
+        const ageMs = now - (item.createdAt || now);
+        if (ageMs > MAX_RETRY_AGE_MS) {
+          if (item.eventId) expiredIds.add(item.eventId);
+          continue;
+        }
+        if (!force && item.nextRetryAt && now < item.nextRetryAt) {
+          continue;
+        }
+        readyItems.push(item);
+      }
+
+      if (!readyItems.length && expiredIds.size === 0) {
+        return 0;
+      }
+
+      if (useKeepalive) {
+        let byteBudget = 52 * 1024;
+        const batch = [];
+        for (const item of readyItems) {
+          const sz = JSON.stringify(item).length;
+          if (batch.length > 0 && byteBudget - sz < 0) break;
+          byteBudget -= sz;
+          batch.push(item);
+        }
+        await Promise.all(
+          batch.map(async (item) => {
+            const ok = await sendQueueItem(meta.webhookUrl, item, true);
+            if (ok) {
+              if (item.eventId) sentIds.add(item.eventId);
+            } else {
+              const attempts = (item.attempts || 0) + 1;
+              if (item.eventId) {
+                failedUpdates.set(item.eventId, {
+                  attempts,
+                  nextRetryAt: Date.now() + computeBackoffMs(attempts)
+                });
+              }
+            }
+          })
+        );
+      } else {
+        for (const item of readyItems) {
+          const ok = await sendQueueItem(meta.webhookUrl, item, false);
+          if (ok) {
+            if (item.eventId) sentIds.add(item.eventId);
+          } else {
+            const attempts = (item.attempts || 0) + 1;
+            if (item.eventId) {
+              failedUpdates.set(item.eventId, {
+                attempts,
+                nextRetryAt: Date.now() + computeBackoffMs(attempts)
+              });
+            }
+          }
+        }
+      }
+
+      const latestQueue = getQueue();
+      const nextQueue = [];
+      for (const item of latestQueue) {
+        if (!item || typeof item !== "object") continue;
+        if (item.eventId && (sentIds.has(item.eventId) || expiredIds.has(item.eventId))) {
+          continue;
+        }
+        if (!item.eventId && Date.now() - (item.createdAt || Date.now()) > MAX_RETRY_AGE_MS) {
+          continue;
+        }
+        if (item.eventId && failedUpdates.has(item.eventId)) {
+          const upd = failedUpdates.get(item.eventId);
+          item.attempts = upd.attempts;
+          item.nextRetryAt = upd.nextRetryAt;
+        }
+        nextQueue.push(item);
+      }
+      saveQueue(nextQueue);
+
+      if (sentIds.size > 0) {
+        const latestMeta = getMeta();
+        latestMeta.lastFlushAt = Date.now();
+        saveMeta(latestMeta);
+      }
+
+      return sentIds.size;
+    })().finally(() => {
+      flushInFlight = null;
+      emitSyncStatus();
+      if (pendingFlushAfterFlight && !useKeepalive) {
+        pendingFlushAfterFlight = false;
+        flushQueue();
+      } else {
+        pendingFlushAfterFlight = false;
+      }
+    });
+
+    flushInFlight = task;
+    emitSyncStatus();
+    return task;
   }
 
   // =========================================================================
   // 4B. APPS SCRIPT V2: 2-WAY SILENT PULL & WEEKLY MENTOR NOTE (Modules C1 & C2)
   // =========================================================================
 
-  const PULL_THROTTLE_MS = 5 * 60 * 1000;
-  const PULL_TIMEOUT_MS = 6000;
+  const PULL_THROTTLE_MS = 2 * 60 * 1000;
+  const PULL_TIMEOUT_MS = SYNC_TIMEOUT_MS;
   const pullInFlight = new Map();
+
+  function getSyncStatus(profileId) {
+    const meta = getMeta();
+    const pid = profileId || meta.activeProfile || "sisterA";
+    const profMeta = meta.profiles && meta.profiles[pid];
+    const sv2 = normalizeSyncV2(profMeta && profMeta.syncV2);
+    const pendingCount = meta.webhookUrl ? getQueue().length : 0;
+    const lastSyncAt = Math.max(Number(sv2.lastPullAt) || 0, Number(meta.lastFlushAt) || 0);
+    return {
+      configured: Boolean(meta.webhookUrl),
+      hasToken: Boolean(meta.familyToken),
+      pendingCount,
+      lastSyncAt,
+      syncing: Boolean(flushInFlight || pullInFlight.size > 0)
+    };
+  }
+
+  function emitSyncStatus() {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"
+    ) {
+      window.dispatchEvent(new CustomEvent("pa:sync-status", { detail: getSyncStatus() }));
+    }
+  }
 
   function defaultSyncV2() {
     return {
@@ -1478,9 +1722,11 @@
       }
     })().finally(() => {
       pullInFlight.delete(profileId);
+      emitSyncStatus();
     });
 
     pullInFlight.set(profileId, task);
+    emitSyncStatus();
     return task;
   }
 
@@ -1554,8 +1800,36 @@
 
   if (typeof window !== "undefined") {
     window.addEventListener("online", () => {
-      flushQueue().then(() => pullRemoteState()).catch(() => {});
+      flushQueue({ force: true }).then(() => pullRemoteState()).catch(() => {});
     });
+
+    const handlePageHideOrHidden = () => {
+      runBeforeUnloadCallbacks();
+      const meta = getMeta();
+      if (!meta.webhookUrl) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      if (getQueue().length === 0) return;
+      flushQueue({ keepalive: true, force: true }).catch(() => {});
+    };
+
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          handlePageHideOrHidden();
+        }
+      });
+    }
+
+    window.addEventListener("pagehide", handlePageHideOrHidden);
+
+    setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      const meta = getMeta();
+      if (!meta.webhookUrl) return;
+      if (getQueue().length === 0) return;
+      flushQueue().catch(() => {});
+    }, 60000);
   }
 
   const Sync = {
@@ -1590,6 +1864,7 @@
     decodeCode,
     importCode,
     recordPracticeResult,
+    flushPartialPractice,
     recordLatency,
     recordTestScore,
     FINAL_DOMAINS,
@@ -1605,6 +1880,8 @@
     initFromQuery,
     enqueue,
     flushQueue,
+    registerBeforeUnloadFlush,
+    getSyncStatus,
     getSyncV2,
     getMentorNote,
     dismissMentorNote,
