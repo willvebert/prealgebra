@@ -161,6 +161,11 @@
         assessIsInteractiveFormA: false,
         assessFormASubmitted: false,
         assessWatchoutDismissedKey: null,
+        quizUnit: 0,
+        quizStage: "quiz",
+        quizActive: false,
+        quizResult: null,
+        lockedUnit: 1,
         activeLabInstance: null,
         practice: {
           problem: null,
@@ -195,6 +200,10 @@
       let manualSyncCooldownUntil = 0;
       let manualSyncCooldownTimer = null;
 
+      function isAssessmentChromeHidden() {
+        return state.view === "assess" || (state.view === "unitquiz" && state.quizActive === true);
+      }
+
       function formatSyncTime(ts) {
         if (!ts) return "";
         const d = new Date(ts);
@@ -208,7 +217,7 @@
       function updateSyncStatusPill() {
         const pill = document.getElementById("btn-sync-now");
         if (!pill || typeof Sync.getSyncStatus !== "function") return;
-        const inAssessment = state.view === "assess";
+        const inAssessment = isAssessmentChromeHidden();
         pill.classList.toggle("hidden", inAssessment);
         if (inAssessment) return;
 
@@ -404,7 +413,7 @@
         document.getElementById("profile-pill-name").textContent =
           (pid && meta.profiles && meta.profiles[pid] && meta.profiles[pid].name) || "Learner";
 
-        const inAssessment = state.view === "assess";
+        const inAssessment = isAssessmentChromeHidden();
         updateSyncStatusPill();
 
         // Disable Reference Card during any Assessment / Practice Check (05 Section 4)
@@ -434,14 +443,30 @@
           "Unit 8: Coordinate Plane",
           "Unit 9: Geometry & Data"
         ];
+        const navGate = Sync.getGateState(prof);
         unitLabels.forEach((lbl, u) => {
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "nav-item" + (state.view === "unit" && state.activeUnit === u ? " active" : "");
           const skillsInUnit = Engine.SKILL_ORDER.filter((id) => Engine.SKILLS[id].unit === u);
           const mastered = skillsInUnit.filter((id) => prof.skills[id]?.status === "mastered").length;
-          btn.innerHTML = `<span>${lbl}</span><span class="badge ${mastered === skillsInUnit.length ? "badge-teal" : ""}">${mastered}/${skillsInUnit.length}</span>`;
+          const unitLocked = !navGate.isUnitUnlocked(u);
+          if (unitLocked) {
+            btn.classList.add("locked");
+            btn.setAttribute("aria-label", `${lbl} — locked until the Unit ${navGate.gateFrontier} Check-In Quiz is passed`);
+            btn.title = `Locked — pass the Unit ${navGate.gateFrontier} Check-In Quiz (80%+) to open`;
+            btn.innerHTML = `<span>${lbl}</span>${LOCK_ICON_SVG}`;
+          } else {
+            btn.innerHTML = `<span>${lbl}</span><span class="badge ${mastered === skillsInUnit.length ? "badge-teal" : ""}">${mastered}/${skillsInUnit.length}</span>`;
+          }
           btn.addEventListener("click", () => {
+            if (unitLocked) {
+              state.lockedUnit = u;
+              state.view = "locked";
+              sidebarEl.classList.remove("open");
+              renderApp();
+              return;
+            }
             state.view = "unit";
             state.activeUnit = u;
             state.activeSkill = skillsInUnit[0];
@@ -1011,7 +1036,7 @@
       }
 
       function isFormAActive() {
-        return state.view === "assess" && state.assessIsInteractiveFormA && !state.assessFormASubmitted;
+        return (state.view === "assess" && state.assessIsInteractiveFormA && !state.assessFormASubmitted) || (state.view === "unitquiz" && state.quizActive === true);
       }
 
       function resetSessionTimer() {
@@ -1141,7 +1166,7 @@
       }
 
       function openReferenceDrawer() {
-        if (state.view === "assess") return;
+        if (isAssessmentChromeHidden()) return;
         const phraseCards = (window.OptionalContent && Array.isArray(window.OptionalContent.PHRASE_CARDS))
           ? window.OptionalContent.PHRASE_CARDS
           : [];
@@ -1382,7 +1407,7 @@
       function renderMentorNoteBanner() {
         const banner = document.getElementById("mentor-note-banner");
         if (!banner) return;
-        if (state.view === "assess") {
+        if (isAssessmentChromeHidden()) {
           banner.hidden = true;
           banner.innerHTML = "";
           return;
@@ -1446,7 +1471,17 @@
         const ds = prof.dailySession;
 
         // Dynamically find next unmastered skill across Units 0–9
-        const nextSkill = Engine.SKILL_ORDER.find((id) => prof.skills[id]?.status !== "mastered") || "U9.S5";
+        const gate = Sync.getGateState(prof);
+        const gF = gate.gateFrontier;
+        const gEntry = gF <= 9 ? prof.unitQuizzes["U" + gF] : null;
+        const gWeak = gEntry && gEntry.attempts > 0 && !gEntry.passed
+          ? gEntry.weakSkills.filter((id) => Engine.SKILLS[id] && Engine.SKILLS[id].unit === gF)
+          : [];
+        const eligibleSkills = Engine.SKILL_ORDER.filter((id) => gate.isSkillUnlocked(id));
+        const nextSkill =
+          (!gate.catchUpRequired && gWeak.length ? gWeak[0] : null) ||
+          eligibleSkills.find((id) => prof.skills[id]?.status !== "mastered") ||
+          (gF <= 9 ? unitSkillIds(gF)[0] : "U9.S5");
         const nextUnit = Engine.SKILLS[nextSkill].unit;
         const nextSkillTitle = Engine.SKILLS[nextSkill].title;
         const totalMastered = Engine.SKILL_ORDER.filter((id) => prof.skills[id]?.status === "mastered").length;
@@ -1470,6 +1505,7 @@
             <div class="consistency-track" aria-label="${active7} of 5 sessions completed this week">${pips}</div>
           </div>
 
+          ${renderTodayGateHtml(prof, gate)}
           <div class="card">
             <h2 style="margin-bottom:0.85rem;">5-Step Daily Study Path (~40–50 min)</h2>
             <div class="session-step ${ds.warmupDone ? "done" : ""}">
@@ -1562,6 +1598,9 @@
           state.view = "unit"; state.activeUnit = nextUnit; state.activeSkill = nextSkill; state.unitTab = "lesson";
           renderApp();
         });
+        wireGateButtons(mainEl);
+        const finalBtn = document.getElementById("btn-gate-final");
+        if (finalBtn) finalBtn.addEventListener("click", () => { state.view = "assess-hub"; renderApp(); });
         renderMentorNoteBanner();
       }
 
@@ -1598,7 +1637,9 @@
 
         // Slot 1: Confidence Builder — Guaranteed Win
         const rngQ1 = Engine.createRng(pid + ":" + todayISO + ":q1");
+        const wGate = Sync.getGateState(prof);
         const masteredQualifying = Engine.SKILL_ORDER.filter((sid) => {
+          if (!wGate.isSkillUnlocked(sid)) return false;
           const st = skillsMap[sid];
           if (!st || st.status !== "mastered") return false;
           return getSkillRollingAccuracy(st) >= 0.90 || (st.leitnerBox || 1) >= 3;
@@ -1614,13 +1655,13 @@
           // Early-week fallback (0 mastered skills yet)
           const earlyFallback = Engine.SKILL_ORDER.filter((sid) => {
             const st = skillsMap[sid];
-            return st && (st.correct || 0) >= 2 && getSkillRollingAccuracy(st) >= 0.75;
+            return wGate.isSkillUnlocked(sid) && st && (st.correct || 0) >= 2 && getSkillRollingAccuracy(st) >= 0.75;
           });
           if (earlyFallback.length > 0) {
             q1Skill = rngQ1.pick(earlyFallback);
           } else {
             // Day 1 with zero history: clean U0.S1 or U1.S1 entry-tier item
-            q1Skill = rngQ1.pick(["U0.S1", "U1.S1"]);
+            q1Skill = rngQ1.pick(["U0.S1", "U1.S1"].filter((sid) => wGate.isSkillUnlocked(sid)));
           }
         }
 
@@ -1632,7 +1673,7 @@
         const nowMs = Date.now();
         const started = Engine.SKILL_ORDER.filter((sid) => {
           const st = skillsMap[sid];
-          return st && st.reps > 0;
+          return wGate.isSkillUnlocked(sid) && st && st.reps > 0;
         });
 
         const dueLeitner = started
@@ -1653,7 +1694,7 @@
             return sumB - sumA;
           });
 
-        const nextSkill = Engine.SKILL_ORDER.find((id) => skillsMap[id]?.status !== "mastered") || "U9.S5";
+        const nextSkill = Engine.SKILL_ORDER.find((id) => wGate.isSkillUnlocked(id) && skillsMap[id]?.status !== "mastered") || "U9.S5";
         const refData = Engine.getRefresher(nextSkill);
         const prereqSkills = (refData && Array.isArray(refData.prereqs)) ? refData.prereqs.map((p) => p.skillId) : [];
         const currentUnitSkills = Engine.SKILL_ORDER.filter((sid) => Engine.SKILLS[sid].unit === Engine.SKILLS[nextSkill].unit);
@@ -1661,7 +1702,7 @@
 
         const orderedCandidates = [];
         const addCandidate = (sid) => {
-          if (sid && Engine.SKILLS[sid] && !orderedCandidates.includes(sid)) {
+          if (sid && Engine.SKILLS[sid] && wGate.isSkillUnlocked(sid) && !orderedCandidates.includes(sid)) {
             orderedCandidates.push(sid);
           }
         };
@@ -2262,7 +2303,10 @@
         const skills = Engine.SKILL_ORDER.filter((id) => Engine.SKILLS[id].unit === state.activeUnit);
         if (!skills.includes(state.activeSkill)) state.activeSkill = skills[0];
 
+        const uGate = Sync.getGateState(prof);
+        const uQuiz = prof.unitQuizzes["U" + state.activeUnit];
         mainEl.innerHTML = `
+          ${renderCatchUpBannerHtml(uGate)}
           <div class="card">
             <div class="card-header">
               <div>
@@ -2270,6 +2314,7 @@
                 <p class="prose muted" style="margin-bottom:0;">${uData.subtitle}</p>
               </div>
               <div style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
+                <button class="btn btn-sm ${uQuiz.passed ? "" : "btn-indigo"}" id="btn-unit-quiz" type="button">${uQuiz.passed ? CHECK_ICON_SVG : ""}<span>Unit ${state.activeUnit} Check-In Quiz${uQuiz.passed ? " · Passed" : ""}</span></button>
                 <button class="btn btn-sm alg1-peek-toggle" id="btn-alg1-peek-toggle" type="button" aria-expanded="false">Preview in Algebra I</button>
                 <button class="btn btn-sm ${state.unitTab === "lesson" ? "btn-primary" : ""}" id="tab-lesson" type="button">Lesson & Lab</button>
                 <button class="btn btn-sm ${state.unitTab === "practice" ? "btn-primary" : ""}" id="tab-practice" type="button">Mastery Practice</button>
@@ -2288,6 +2333,8 @@
           <div id="unit-body"></div>
         `;
 
+        wireGateButtons(mainEl);
+        document.getElementById("btn-unit-quiz").addEventListener("click", () => startUnitQuiz(state.activeUnit));
         const pillBar = document.getElementById("skill-pill-bar");
         skills.forEach((sk) => {
           const st = prof.skills[sk]?.status || "unstarted";
@@ -5238,6 +5285,8 @@
             <div id="m-links-out" style="margin-top:0.85rem;"></div>
           </div>
 
+          <div class="card" id="m-gates-card"></div>
+
           <div class="card">
             <h2>PA2 Sync Code Export & Import (Offline Merge / Wipe Recovery)</h2>
             <div class="${profileIds.length > 1 ? "grid-2" : ""}" style="margin-bottom:0.85rem;">${pa2CardsHtml}</div>
@@ -5283,6 +5332,8 @@
             <div class="muted" style="font-size:0.78rem; margin-top:0.75rem;">Offline Cache Version: <span id="m-sw-ver">pa-suite-v2.1.0</span></div>
           </div>
         `;
+
+        mountMentorGates(document.getElementById("m-gates-card"), profileIds, meta);
 
         const saveNamesBtn = document.getElementById("m-save-names");
         if (saveNamesBtn) {
@@ -5617,6 +5668,805 @@
       // =====================================================================
 
       let activeArith = null;
+      // =====================================================================
+      // UNIT MASTERY CHECK-IN GATE (80%) — locking, catch-up, quiz flow
+      // =====================================================================
+
+      const GATE_ICON_ATTRS = 'class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+      const LOCK_ICON_SVG = `<svg ${GATE_ICON_ATTRS}><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+      const CHECK_ICON_SVG = `<svg ${GATE_ICON_ATTRS}><path d="M20 6 9 17l-5-5"/></svg>`;
+      const INFO_ICON_SVG = `<svg ${GATE_ICON_ATTRS}><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`;
+
+      function getGate() {
+        return Sync.getGateState(Sync.getProfile());
+      }
+
+      function unitSkillIds(u) {
+        return Engine.SKILL_ORDER.filter((id) => Engine.SKILLS[id].unit === u);
+      }
+
+      function escapeHtmlText(s) {
+        return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      }
+
+      function goToSkill(skillId, tab) {
+        state.view = "unit";
+        state.activeUnit = Engine.SKILLS[skillId].unit;
+        state.activeSkill = skillId;
+        state.unitTab = tab;
+        state.practice.problem = null;
+        state.practice.scratchpadLines = [];
+        state.practice.scratchpadFeedback = null;
+        renderApp();
+      }
+
+      function renderCatchUpBannerHtml(gate) {
+        if (!gate.catchUpRequired || gate.gateFrontier > 9) return "";
+        const f = gate.gateFrontier;
+        const prof = Sync.getProfile();
+        const retake = prof.unitQuizzes["U" + f].attempts > 0;
+        return `
+          <aside class="gate-banner gate-banner--catchup no-print" id="catchup-banner" role="note" aria-label="Catch-up check-in quizzes">
+            <span class="gate-banner__icon">${INFO_ICON_SVG}</span>
+            <div class="gate-banner__text">
+              <strong>Your progress is safely saved.</strong>
+              Everything you've done in Units 0–${gate.highestProgressUnit} is kept. Passing each short Check-In Quiz (80% or higher) re-opens your units in order, starting with Unit ${f}.
+            </div>
+            <button class="btn btn-indigo btn-sm" type="button" data-start-quiz="${f}">${retake ? "Retake" : "Start"} Unit ${f} Check-In Quiz</button>
+          </aside>`;
+      }
+
+      function wireGateButtons(root) {
+        root.querySelectorAll("[data-start-quiz]").forEach((btn) => {
+          btn.addEventListener("click", () => startUnitQuiz(Number(btn.dataset.startQuiz)));
+        });
+        root.querySelectorAll("[data-go-skill]").forEach((btn) => {
+          btn.addEventListener("click", () => goToSkill(btn.dataset.goSkill, btn.dataset.tab || "lesson"));
+        });
+      }
+
+      function renderLockedView() {
+        const u = state.lockedUnit;
+        const gate = getGate();
+        const f = gate.gateFrontier;
+        const catchUp = renderCatchUpBannerHtml(gate);
+        mainEl.innerHTML = `
+          ${catchUp}
+          <div class="card gate-locked-card" id="locked-unit-card">
+            <div class="card-header">
+              <div>
+                <span class="badge badge-indigo gate-lock-badge">${LOCK_ICON_SVG}<span>Unit ${u} is locked</span></span>
+                <h1 style="margin-top:0.35rem;">Pass the Unit ${f} Check-In Quiz to open Unit ${u}</h1>
+              </div>
+            </div>
+            <p class="prose muted">Score 80% or higher on the short Unit ${f} Check-In Quiz and the next unit opens up. ${f === 0 ? "Unit 0 stays open" : `Units 0–${f} stay open`}, so you can review lessons and practice before you try the quiz.</p>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button class="btn btn-primary" type="button" data-start-quiz="${f}">Start Unit ${f} Check-In Quiz</button>
+              <button class="btn" type="button" data-go-skill="${unitSkillIds(f)[0]}" data-tab="lesson">Review Unit ${f} Lessons</button>
+            </div>
+          </div>`;
+        wireGateButtons(mainEl);
+      }
+
+      function startUnitQuiz(u, opts) {
+        const o = opts || {};
+        const prof = Sync.getProfile();
+        const gate = Sync.getGateState(prof);
+        if (!gate.isUnitUnlocked(u)) {
+          state.lockedUnit = u;
+          state.view = "locked";
+          renderApp();
+          return;
+        }
+        const entry = prof.unitQuizzes["U" + u];
+        const draft = Sync.loadDraft("unitQuiz");
+        const hasDraft = Boolean(draft && draft.unitIndex === u && draft.attempt === entry.attempts + 1);
+        const unmastered = unitSkillIds(u).some((id) => !prof.skills[id] || prof.skills[id].status !== "mastered");
+        state.quizUnit = u;
+        state.quizResult = null;
+        state.quizStage = !hasDraft && !o.confirmed && u > gate.highestProgressUnit && unmastered ? "confirm" : "quiz";
+        state.view = "unitquiz";
+        renderApp();
+      }
+
+      function getQuizSession(u) {
+        const prof = Sync.getProfile();
+        const entry = prof.unitQuizzes["U" + u];
+        const attempt = entry.attempts + 1;
+        let draft = Sync.loadDraft("unitQuiz");
+        if (!draft || draft.unitIndex !== u || draft.attempt !== attempt || !draft.seed) {
+          draft = {
+            unitIndex: u,
+            attempt,
+            seed: `UNIT_QUIZ:U${u}:ATTEMPT:${attempt}`,
+            answers: {},
+            flagged: [],
+            startedAt: Date.now()
+          };
+          Sync.saveDraft("unitQuiz", draft);
+        }
+        return { draft, quiz: Engine.generateUnitQuiz(u, draft.attempt), prof };
+      }
+
+      function renderUnitQuizView() {
+        const u = state.quizUnit;
+        if (state.quizStage === "result" && state.quizResult && state.quizResult.unitIndex === u) {
+          renderUnitQuizResults();
+        } else if (state.quizStage === "confirm") {
+          renderUnitQuizConfirm(u);
+        } else {
+          state.quizStage = "quiz";
+          renderUnitQuiz(u);
+        }
+      }
+
+      function renderUnitQuizConfirm(u) {
+        mainEl.innerHTML = `
+          <div class="card" id="quiz-confirm-card">
+            <span class="badge badge-indigo">Unit ${u} Check-In Quiz</span>
+            <h1 style="margin-top:0.35rem;">Ready to test out of Unit ${u}?</h1>
+            <p class="prose muted">You haven't worked through all of Unit ${u} yet. That's fine — you can try the quiz now, and if a skill feels new, the results will point you to the right lesson. Score 80% or higher to unlock Unit ${u + 1 <= 9 ? u + 1 : "the finish line"}.</p>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button id="btn-quiz-confirm-go" class="btn btn-primary" type="button">Start Check-In Quiz</button>
+              <button id="btn-quiz-confirm-learn" class="btn" type="button">Open Unit ${u} Lessons First</button>
+            </div>
+          </div>`;
+        document.getElementById("btn-quiz-confirm-go").addEventListener("click", () => {
+          state.quizStage = "quiz";
+          renderApp();
+        });
+        document.getElementById("btn-quiz-confirm-learn").addEventListener("click", () => {
+          goToSkill(unitSkillIds(u)[0], "lesson");
+        });
+      }
+
+      function renderUnitQuiz(u) {
+        const { draft, quiz } = getQuizSession(u);
+        const items = quiz.items;
+        const answers = Object.assign({}, draft.answers && typeof draft.answers === "object" ? draft.answers : {});
+        const flaggedSet = new Set(
+          (Array.isArray(draft.flagged) ? draft.flagged : []).filter((n) => Number.isInteger(n) && n >= 0 && n < items.length)
+        );
+        let currentIndex = 0;
+
+        function persistDraft() {
+          Sync.saveDraft("unitQuiz", {
+            unitIndex: u,
+            attempt: quiz.attempt,
+            seed: quiz.seed,
+            answers,
+            flagged: Array.from(flaggedSet).sort((a, b) => a - b),
+            startedAt: draft.startedAt
+          });
+        }
+        const isAnswered = (idx) => String(answers[idx + 1] || "").trim() !== "";
+
+        mainEl.innerHTML = `
+          <div class="card no-print" id="unit-quiz-header">
+            <div class="card-header">
+              <div>
+                <span class="badge badge-indigo">Unit ${u} Check-In Quiz</span>
+                <h1 style="margin-top:0.3rem;">Unit ${u} Check-In Quiz</h1>
+              </div>
+              <button id="btn-quiz-exit" class="btn btn-sm" type="button">Save &amp; Exit</button>
+            </div>
+            <p class="prose muted">${items.length} questions · score 80% or higher to unlock ${u < 9 ? "Unit " + (u + 1) : "the Course Complete page"}. Your answers save automatically. Hints and the reference card are off during check-ins. Flag any tough question and come back to it.</p>
+          </div>
+          <nav id="quiz-nav-strip" class="check-nav-strip no-print" aria-label="Check-in question navigator"></nav>
+          <div id="quiz-items"></div>
+          <div class="card no-print" style="display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+            <button id="btn-submit-quiz" class="btn btn-primary" type="button">Finish &amp; Score Quiz</button>
+          </div>`;
+
+        const navStrip = document.getElementById("quiz-nav-strip");
+        const navPills = [];
+        function updateNavStrip() {
+          navPills.forEach((pill, idx) => {
+            const answered = isAnswered(idx);
+            const flagged = flaggedSet.has(idx);
+            const isCurr = idx === currentIndex;
+            pill.classList.toggle("is-current", isCurr);
+            pill.classList.toggle("is-answered", answered);
+            pill.classList.toggle("is-flagged", flagged);
+            if (isCurr) pill.setAttribute("aria-current", "step");
+            else pill.removeAttribute("aria-current");
+            pill.setAttribute(
+              "aria-label",
+              `Question ${idx + 1}${isCurr ? ", current" : ""}, ${answered ? "answered" : "unanswered"}${flagged ? ", flagged for review" : ""}`
+            );
+          });
+        }
+        function jumpToItem(idx) {
+          if (idx < 0 || idx >= items.length) return;
+          currentIndex = idx;
+          updateNavStrip();
+          const cardEl = document.getElementById(`uq-card-${idx}`);
+          if (cardEl) {
+            cardEl.scrollIntoView({ behavior: "smooth", block: "center" });
+            const t = cardEl.querySelector("input.input, button.choice-tile, button.divisor-chip");
+            if (t) {
+              try { t.focus({ preventScroll: true }); } catch (_) { t.focus(); }
+            }
+          }
+        }
+        items.forEach((_, idx) => {
+          const pill = document.createElement("button");
+          pill.type = "button";
+          pill.className = "check-nav-pill";
+          pill.dataset.navIdx = String(idx);
+          pill.innerHTML = `<span class="check-nav-num">${idx + 1}</span><span class="check-nav-dot" aria-hidden="true"></span><svg class="check-nav-flag-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>`;
+          pill.addEventListener("click", () => jumpToItem(idx));
+          navStrip.append(pill);
+          navPills.push(pill);
+        });
+
+        const wrap = document.getElementById("quiz-items");
+        items.forEach((p, idx) => {
+          const n = idx + 1;
+          const card = document.createElement("div");
+          card.className = "card";
+          card.id = `uq-card-${idx}`;
+          const isFlagged = flaggedSet.has(idx);
+          card.innerHTML = `
+            <div class="card-header">
+              <strong>Question ${n} of ${items.length}</strong>
+              <div style="display:flex; gap:0.35rem; align-items:center; flex-wrap:wrap;">
+                ${p.allowCalculator ? '<span class="badge badge-indigo">Calculator Allowed</span>' : ""}
+                <button type="button" class="btn btn-sm flag-toggle-btn no-print" id="uq-flag-${idx}" aria-pressed="${isFlagged ? "true" : "false"}">
+                  <svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>
+                  <span>${isFlagged ? "Flagged" : "Flag for Review"}</span>
+                </button>
+              </div>
+            </div>
+            <div>${p.promptText}</div>
+            <div class="prompt-math" id="uq-m-${n}"></div>
+            ${p.embedGrid ? `<div class="embed-grid-box">${Widgets.renderPrintCoordGrid({ size: 220 })}</div>` : p.svgData ? `<div>${Widgets.renderProblemSvg(p.svgData)}</div>` : ""}
+            <div id="uq-in-${n}" style="margin-top:0.7rem;"></div>
+            <div id="uq-calc-${n}"></div>
+            <div class="check-item-actions no-print">
+              <button type="button" class="btn btn-sm" id="uq-skip-${idx}">Skip for Now →</button>
+              <button type="button" class="btn btn-sm" id="uq-next-${idx}">${idx < items.length - 1 ? "Next →" : "Review &amp; Finish →"}</button>
+            </div>`;
+          wrap.append(card);
+
+          card.addEventListener("focusin", () => {
+            if (currentIndex !== idx) {
+              currentIndex = idx;
+              updateNavStrip();
+            }
+          });
+
+          const flagBtn = card.querySelector(`#uq-flag-${idx}`);
+          flagBtn.addEventListener("click", () => {
+            if (flaggedSet.has(idx)) flaggedSet.delete(idx);
+            else flaggedSet.add(idx);
+            const nowFlagged = flaggedSet.has(idx);
+            flagBtn.setAttribute("aria-pressed", String(nowFlagged));
+            flagBtn.querySelector("span").textContent = nowFlagged ? "Flagged" : "Flag for Review";
+            currentIndex = idx;
+            persistDraft();
+            updateNavStrip();
+          });
+
+          const focusSubmit = () => {
+            const subBtn = document.getElementById("btn-submit-quiz");
+            if (subBtn) {
+              subBtn.scrollIntoView({ behavior: "smooth", block: "center" });
+              subBtn.focus();
+            }
+          };
+          card.querySelector(`#uq-skip-${idx}`).addEventListener("click", () => {
+            let target = -1;
+            for (let step = 1; step < items.length; step++) {
+              const cand = (idx + step) % items.length;
+              if (!isAnswered(cand)) { target = cand; break; }
+            }
+            if (target === -1 && flaggedSet.size > 0) {
+              for (let step = 1; step <= items.length; step++) {
+                const cand = (idx + step) % items.length;
+                if (flaggedSet.has(cand)) { target = cand; break; }
+              }
+            }
+            if (target >= 0) jumpToItem(target);
+            else focusSubmit();
+          });
+          card.querySelector(`#uq-next-${idx}`).addEventListener("click", () => {
+            if (idx < items.length - 1) jumpToItem(idx + 1);
+            else focusSubmit();
+          });
+
+          Widgets.renderMath(card.querySelector(`#uq-m-${n}`), p.promptLatex, true);
+          if (p.allowCalculator) mountMiniCalculator(card.querySelector(`#uq-calc-${n}`));
+
+          const inWrap = card.querySelector(`#uq-in-${n}`);
+          if (p.inputType === "choice4" && Array.isArray(p.choices)) {
+            const cg = document.createElement("div");
+            cg.className = "choice-grid";
+            p.choices.forEach((c) => {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "choice-tile" + (answers[n] === c.id ? " selected" : "");
+              btn.innerHTML = `<span class="badge">${c.id}</span><span class="ch-m"></span>`;
+              Widgets.renderMath(btn.querySelector(".ch-m"), c.latex, false);
+              btn.addEventListener("click", () => {
+                answers[n] = c.id;
+                currentIndex = idx;
+                persistDraft();
+                cg.querySelectorAll(".choice-tile").forEach((t) => t.classList.remove("selected"));
+                btn.classList.add("selected");
+                updateNavStrip();
+              });
+              cg.append(btn);
+            });
+            inWrap.append(cg);
+          } else if (p.inputType === "multi_select") {
+            const row = document.createElement("div");
+            row.className = "multi-select-row";
+            const savedVal = String(answers[n] || "");
+            const activeSet = new Set(
+              savedVal && savedVal !== "none" ? savedVal.split(",").map((s) => Number(s.trim())).filter(Boolean) : []
+            );
+            let isNone = savedVal === "none";
+            const syncMulti = () => {
+              answers[n] = isNone ? "none" : activeSet.size ? Array.from(activeSet).sort((a, b) => a - b).join(", ") : "";
+              currentIndex = idx;
+              persistDraft();
+              updateNavStrip();
+            };
+            [2, 3, 5, 9, 10].forEach((d) => {
+              const b = document.createElement("button");
+              b.type = "button";
+              b.className = "divisor-chip" + (activeSet.has(d) ? " active" : "");
+              b.textContent = String(d);
+              b.dataset.div = String(d);
+              b.addEventListener("click", () => {
+                isNone = false;
+                if (activeSet.has(d)) activeSet.delete(d);
+                else activeSet.add(d);
+                row.querySelectorAll(".divisor-chip").forEach((chip) => {
+                  if (chip.dataset.div === "none") chip.classList.remove("active");
+                  else chip.classList.toggle("active", activeSet.has(Number(chip.dataset.div)));
+                });
+                syncMulti();
+              });
+              row.append(b);
+            });
+            const noneBtn = document.createElement("button");
+            noneBtn.type = "button";
+            noneBtn.className = "divisor-chip" + (isNone ? " active" : "");
+            noneBtn.dataset.div = "none";
+            noneBtn.textContent = "None";
+            noneBtn.addEventListener("click", () => {
+              activeSet.clear();
+              isNone = !isNone;
+              row.querySelectorAll(".divisor-chip").forEach((chip) => {
+                chip.classList.toggle("active", chip.dataset.div === "none" && isNone);
+              });
+              syncMulti();
+            });
+            row.append(noneBtn);
+            inWrap.append(row);
+          } else {
+            // Live KaTeX preview + context quick-insert keys (π, √, ^, ·, etc.), same as Practice
+            const preview = document.createElement("div");
+            preview.className = "preview-strip";
+            preview.innerHTML = `<span class="preview-label">Live Math Preview</span><span class="uq-preview-math muted">Type your answer below</span>`;
+            inWrap.append(preview);
+            const previewTarget = preview.querySelector(".uq-preview-math");
+
+            const inp = document.createElement("input");
+            inp.type = "text";
+            inp.className = "input";
+            inp.placeholder = "Enter exact answer...";
+            inp.setAttribute("aria-label", `Answer for question ${n}`);
+            inp.value = answers[n] || "";
+
+            const updatePreview = () => {
+              const val = inp.value;
+              if (!val.trim()) {
+                previewTarget.className = "uq-preview-math muted";
+                previewTarget.textContent = "Type your answer below";
+                return;
+              }
+              const tex = Widgets.rawInputToLatex(val);
+              if (tex === null) {
+                previewTarget.className = "uq-preview-math muted";
+                previewTarget.textContent = val;
+              } else {
+                previewTarget.className = "uq-preview-math";
+                Widgets.renderMath(previewTarget, tex, false);
+              }
+            };
+            const onChange = () => {
+              answers[n] = inp.value;
+              currentIndex = idx;
+              persistDraft();
+              updateNavStrip();
+              updatePreview();
+            };
+
+            const ctxKeys = Engine.SKILLS[p.skill].contextKeys || [];
+            if (ctxKeys.length) {
+              const kr = document.createElement("div");
+              kr.className = "context-key-row";
+              ctxKeys.forEach((k) => {
+                const kb = document.createElement("button");
+                kb.type = "button";
+                kb.className = "context-key-btn";
+                kb.textContent = k;
+                kb.addEventListener("click", () => {
+                  inp.value += k === "·" ? " * " : k === "−" ? "-" : k;
+                  inp.focus();
+                  onChange();
+                });
+                kr.append(kb);
+              });
+              inWrap.append(kr);
+            }
+            const arow = document.createElement("div");
+            arow.className = "answer-row";
+            inp.addEventListener("input", onChange);
+            arow.append(inp);
+            inWrap.append(arow);
+            updatePreview();
+          }
+        });
+        updateNavStrip();
+
+        function scoreQuiz() {
+          const prof = Sync.getProfile();
+          const results = items.map((p, i) => {
+            const raw = String(answers[i + 1] || "");
+            const g = Engine.grade(p, raw);
+            return { idx: i, n: i + 1, p, raw, g, ok: g.status === "correct" };
+          });
+          const correct = results.filter((r) => r.ok).length;
+          const total = items.length;
+          const scorePct = Math.round((correct / total) * 100);
+          const bySkill = quiz.skillIds.map((skillId) => {
+            const rs = results.filter((r) => r.p.skill === skillId);
+            return { skillId, ok: rs.filter((r) => r.ok).length, total: rs.length, results: rs };
+          });
+          const weak = bySkill
+            .filter((s) => s.ok < s.total)
+            .sort((a, b) => (a.ok - b.ok) || (Engine.SKILL_ORDER.indexOf(a.skillId) - Engine.SKILL_ORDER.indexOf(b.skillId)));
+          const weakSkills = weak.map((s) => s.skillId);
+          const rec = Sync.recordUnitQuizResult(prof.profileId, u, { scorePct, total, correct, weakSkills });
+          Sync.clearDraft("unitQuiz");
+          state.quizResult = {
+            unitIndex: u,
+            attempt: quiz.attempt,
+            results,
+            bySkill,
+            weakSkills,
+            correct,
+            total,
+            scorePct,
+            passed: scorePct >= 80,
+            gate: rec ? rec.gate : Sync.getGateState(Sync.getProfile())
+          };
+          state.quizStage = "result";
+          state.quizActive = false;
+          updateHeaderAndSidebar();
+          renderMentorNoteBanner();
+          renderUnitQuizResults();
+          checkSessionNudge();
+        }
+
+        function openPreSubmitModal() {
+          const unanswered = items.map((_, i) => i).filter((i) => !isAnswered(i));
+          const flagged = Array.from(flaggedSet).sort((a, b) => a - b);
+          modalDismissible = true;
+          modalCard.className = "modal-card";
+          modalCard.innerHTML = "";
+          const hdr = document.createElement("div");
+          hdr.className = "card-header";
+          hdr.innerHTML = `<div><span class="badge badge-amber">Quick Check Before Scoring</span><h2 style="margin-top:0.35rem;">Ready to finish the Unit ${u} Check-In Quiz?</h2></div>`;
+          const keepBtn = document.createElement("button");
+          keepBtn.type = "button";
+          keepBtn.className = "btn btn-sm";
+          keepBtn.textContent = "Keep Working";
+          keepBtn.addEventListener("click", closeModal);
+          hdr.append(keepBtn);
+          modalCard.append(hdr);
+
+          const parts = [];
+          if (flagged.length) parts.push(`${flagged.length} flagged question${flagged.length === 1 ? "" : "s"} (${flagged.map((i) => "#" + (i + 1)).join(", ")})`);
+          if (unanswered.length) parts.push(`${unanswered.length} blank (${unanswered.map((i) => "#" + (i + 1)).join(", ")})`);
+          const msg = document.createElement("p");
+          msg.className = "prose";
+          msg.textContent = parts.length
+            ? `You have ${parts.join(" and ")}. Want to jump back before scoring?`
+            : "Every question has an answer. Ready to score?";
+          modalCard.append(msg);
+
+          const reminder = document.createElement("p");
+          reminder.className = "prose muted";
+          reminder.id = "quiz-submit-reminder";
+          reminder.textContent = "Before you submit, double-check that fractions are reduced and answers are in exact form (like 3/4 or 2√5, not a decimal).";
+          modalCard.append(reminder);
+
+          const jumpIdx = Array.from(new Set([...flagged, ...unanswered])).sort((a, b) => a - b);
+          if (jumpIdx.length) {
+            const jumps = document.createElement("div");
+            jumps.className = "submit-review-jumps";
+            jumpIdx.forEach((idx) => {
+              const jb = document.createElement("button");
+              jb.type = "button";
+              jb.className = "btn btn-sm" + (flaggedSet.has(idx) ? " badge-amber" : "");
+              jb.textContent = `#${idx + 1}${flaggedSet.has(idx) ? " (Flagged)" : ""}`;
+              jb.addEventListener("click", () => {
+                closeModal();
+                jumpToItem(idx);
+              });
+              jumps.append(jb);
+            });
+            modalCard.append(jumps);
+          }
+
+          const footer = document.createElement("div");
+          footer.style.cssText = "margin-top:1.1rem; display:flex; justify-content:flex-end; gap:0.5rem; flex-wrap:wrap;";
+          const go = document.createElement("button");
+          go.type = "button";
+          go.id = "btn-quiz-score-now";
+          go.className = "btn btn-primary";
+          go.textContent = "Submit Quiz";
+          go.addEventListener("click", () => {
+            closeModal();
+            scoreQuiz();
+          });
+          footer.append(go);
+          modalCard.append(footer);
+          modalBackdrop.classList.remove("hidden");
+        }
+
+        document.getElementById("btn-submit-quiz").addEventListener("click", openPreSubmitModal);
+        document.getElementById("btn-quiz-exit").addEventListener("click", () => {
+          persistDraft();
+          state.view = "today";
+          renderApp();
+        });
+      }
+
+      function renderUnitQuizResults() {
+        const r = state.quizResult;
+        const u = r.unitIndex;
+        const gate = Sync.getGateState(Sync.getProfile());
+        const prof0 = Sync.getProfile();
+        const nextLabel = u < 9 ? `Unit ${u + 1}` : "the Course Complete page";
+
+        const watchTextFor = (s) => {
+          if (!window.LessonsData || !LessonsData.WATCHOUT_LABELS) return "";
+          const tags = s.results
+            .filter((x) => !x.ok && x.g && x.g.misconceptionTag)
+            .map((x) => x.g.misconceptionTag);
+          let tag = tags.find((t) => LessonsData.WATCHOUT_LABELS[t]);
+          if (!tag) {
+            const sk = prof0.skills && prof0.skills[s.skillId];
+            const recorded = sk && sk.errors ? Object.keys(sk.errors).find((t) => LessonsData.WATCHOUT_LABELS[t]) : null;
+            const unitDefaults = (LessonsData.UNIT_BOSS_WATCHOUTS && LessonsData.UNIT_BOSS_WATCHOUTS[u]) || [];
+            tag = recorded || unitDefaults.find((t) => LessonsData.WATCHOUT_LABELS[t]);
+          }
+          return tag ? LessonsData.getWatchoutText(tag) : "";
+        };
+
+        const skillCards = r.bySkill
+          .filter((s) => s.ok < s.total)
+          .sort((a, b) => (a.ok - b.ok) || (Engine.SKILL_ORDER.indexOf(a.skillId) - Engine.SKILL_ORDER.indexOf(b.skillId)))
+          .map((s) => {
+            const w = watchTextFor(s);
+            return `
+              <div class="quiz-weak-skill" data-weak-skill="${s.skillId}">
+                <div class="card-header">
+                  <div><strong>${s.skillId}</strong> — ${escapeHtmlText(Engine.SKILLS[s.skillId].title)}</div>
+                  <span class="badge badge-amber tabular">${s.ok}/${s.total}</span>
+                </div>
+                ${w ? `<div class="quiz-watchout" data-watchout-skill="${s.skillId}"><span class="quiz-watchout-label">Watch out:</span> <span class="wo-text"></span></div>` : ""}
+                <div style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-top:0.5rem;">
+                  <button class="btn btn-sm" type="button" data-go-skill="${s.skillId}" data-tab="lesson">Review Lesson</button>
+                  <button class="btn btn-sm btn-primary" type="button" data-go-skill="${s.skillId}" data-tab="practice">Practice Skill</button>
+                </div>
+              </div>`;
+          })
+          .join("");
+
+        const itemRows = r.results
+          .map((x) => {
+            const simplify = x.g.status === "needs_simplify";
+            return `
+              <div class="quiz-review-item ${x.ok ? "is-correct" : "is-missed"}" data-review-item="${x.n}">
+                <div class="card-header">
+                  <strong>Question ${x.n}</strong>
+                  <div style="display:flex; gap:0.35rem; align-items:center;">
+                    <span class="badge ${x.ok ? "badge-teal" : "badge-amber"}">${x.ok ? "Correct" : "Missed"}</span>
+                    ${x.ok ? "" : `<button class="btn btn-sm btn-ghost" type="button" data-pin-item="${x.idx}">Pin for Check-In</button>`}
+                  </div>
+                </div>
+                <div class="prompt-math" id="qr-m-${x.n}"></div>
+                ${x.ok ? "" : `
+                  <div class="muted" style="font-size:0.9rem;">Your answer: <code>${escapeHtmlText(x.raw.trim() || "(blank)")}</code></div>
+                  ${simplify ? `<div class="feedback feedback-needs_simplify">Right value — needed simplifying</div>` : ""}
+                  <div style="font-size:0.9rem;"><strong>Expected:</strong> <span id="qr-a-${x.n}"></span></div>`}
+              </div>`;
+          })
+          .join("");
+
+        let headCard;
+        if (r.passed) {
+          const polish = r.bySkill.filter((s) => s.ok === 0);
+          let cta;
+          if (gate.catchUpRequired && gate.gateFrontier <= 9) {
+            cta = `<button class="btn btn-primary" type="button" id="btn-quiz-next" data-start-quiz="${gate.gateFrontier}">Start Unit ${gate.gateFrontier} Check-In Quiz</button>`;
+          } else if (u < 9) {
+            cta = `<button class="btn btn-primary" type="button" id="btn-quiz-next" data-go-skill="${unitSkillIds(u + 1)[0]}" data-tab="lesson">Continue to Unit ${u + 1}</button>`;
+          } else {
+            cta = `<button class="btn btn-primary" type="button" id="btn-quiz-next" data-nav-today="1">Continue to Today's Session</button>`;
+          }
+          headCard = `
+            <div class="card quiz-result-card quiz-result-pass" id="quiz-result-head">
+              <span class="badge badge-teal">${CHECK_ICON_SVG}<span>Score: ${r.correct} / ${r.total} (${r.scorePct}%)</span></span>
+              <h1 style="margin-top:0.4rem;">Unit ${u} Mastered${u < 9 ? ` — Unit ${u + 1} Unlocked!` : " — Course Complete!"}</h1>
+              <p class="prose muted">Nice work. Your Check-In Quiz result is saved.</p>
+              ${r.weakSkills.length ? `<p class="prose muted" id="quiz-polish-note">Optional polish: ${r.weakSkills.map((id) => Engine.SKILLS[id].title).join("; ")} — a few quick practice rounds will make ${r.weakSkills.length === 1 ? "it" : "these"} feel automatic.</p>` : ""}
+              <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">${cta}
+                <button class="btn" type="button" data-nav-today="1">Back to Today</button>
+              </div>
+            </div>
+            ${polish.length ? skillCards : ""}`;
+        } else {
+          headCard = `
+            <div class="card quiz-result-card quiz-result-retry" id="quiz-result-head">
+              <span class="badge badge-amber">Score: ${r.correct} / ${r.total} (${r.scorePct}%)</span>
+              <h1 style="margin-top:0.4rem;">Almost there — 80% unlocks ${nextLabel}. Focus on these skills and try again:</h1>
+              <div id="quiz-weak-list" style="margin-top:0.75rem;">${skillCards}</div>
+              <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-top:0.85rem;">
+                <button class="btn" type="button" id="btn-quiz-retake" data-start-quiz="${u}">Retake Quiz (Fresh Questions)</button>
+                <button class="btn btn-ghost" type="button" data-nav-today="1">Back to Today</button>
+              </div>
+            </div>`;
+        }
+
+        mainEl.innerHTML = `
+          ${headCard}
+          <div class="card" id="quiz-review-card">
+            <h2>Question Review</h2>
+            ${itemRows}
+          </div>`;
+
+        // Retake must regenerate: attempts has advanced, so getQuizSession yields a new attempt.
+        wireGateButtons(mainEl);
+        mainEl.querySelectorAll("[data-nav-today]").forEach((b) =>
+          b.addEventListener("click", () => {
+            state.view = "today";
+            renderApp();
+          })
+        );
+        r.bySkill.forEach((s) => {
+          const host = mainEl.querySelector(`[data-watchout-skill="${s.skillId}"] .wo-text`);
+          if (host) renderRichText(host, watchTextFor(s));
+        });
+        r.results.forEach((x) => {
+          Widgets.renderMath(document.getElementById(`qr-m-${x.n}`), x.p.promptLatex, true);
+          if (!x.ok) {
+            const a = document.getElementById(`qr-a-${x.n}`);
+            if (a) Widgets.renderMath(a, x.p.answer.latex, false);
+          }
+        });
+        mainEl.querySelectorAll("[data-pin-item]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const x = r.results[Number(btn.dataset.pinItem)];
+            handlePin(
+              { skill: x.p.skill, seed: x.p.seed, mode: "practice", userAns: x.raw, context: "Unit Check-In Quiz" },
+              btn
+            );
+          });
+        });
+        window.scrollTo({ top: 0 });
+      }
+
+      // ---------------------------------------------------------------------
+      // Today's Session gate card
+      // ---------------------------------------------------------------------
+      function renderTodayGateHtml(prof, gate) {
+        const f = gate.gateFrontier;
+        if (f > 9) {
+          return `
+            <div class="card gate-card gate-card--complete" id="gate-course-complete">
+              <span class="badge badge-teal">${CHECK_ICON_SVG}<span>Course Complete</span></span>
+              <h2 style="margin-top:0.4rem;">All 10 Unit Check-In Quizzes passed</h2>
+              <p class="prose muted">You're ready for the Final Exam readiness review. Keep skills sharp with the daily warm-up until then.</p>
+              <button class="btn btn-indigo btn-sm" type="button" id="btn-gate-final">Open Final Exam Readiness</button>
+            </div>`;
+        }
+        const entry = prof.unitQuizzes["U" + f];
+        const weak = (entry.attempts > 0 && !entry.passed ? entry.weakSkills : []).filter((id) => Engine.SKILLS[id] && Engine.SKILLS[id].unit === f);
+        const frontierSkills = unitSkillIds(f);
+        const allMastered = frontierSkills.every((id) => prof.skills[id] && prof.skills[id].status === "mastered");
+        let html = renderCatchUpBannerHtml(gate);
+        if (weak.length) {
+          html += `
+            <div class="card gate-card gate-card--review" id="gate-review-card">
+              <span class="badge badge-amber">Unit ${f} Check-In: ${entry.bestScore}% best so far</span>
+              <h2 style="margin-top:0.4rem;">Almost there — review these skills, then retake</h2>
+              <div style="display:flex; gap:0.4rem; flex-wrap:wrap; margin:0.6rem 0;">
+                ${weak.map((id) => `<button class="btn btn-sm btn-primary" type="button" data-go-skill="${id}" data-tab="practice">Practice ${id}: ${escapeHtmlText(Engine.SKILLS[id].title)}</button>`).join("")}
+              </div>
+              <button class="btn btn-sm" type="button" data-start-quiz="${f}">Retake Unit ${f} Quiz</button>
+            </div>`;
+        } else if (!gate.catchUpRequired && allMastered) {
+          html += `
+            <div class="card gate-card gate-card--ready" id="gate-ready-card">
+              <span class="badge badge-indigo">Unit ${f} skills mastered</span>
+              <h2 style="margin-top:0.4rem;">Take Unit ${f} Check-In Quiz (80% to unlock ${f < 9 ? "Unit " + (f + 1) : "Course Complete"})</h2>
+              <button class="btn btn-primary btn-sm" type="button" data-start-quiz="${f}">Take Unit ${f} Check-In Quiz</button>
+            </div>`;
+        } else if (!gate.catchUpRequired) {
+          html += `
+            <div class="card gate-card" id="gate-status-card">
+              <span class="badge">${LOCK_ICON_SVG}<span>Next unlock: Unit ${f} Check-In Quiz</span></span>
+              <p class="prose muted" style="margin:0.4rem 0 0.6rem;">Score 80% or higher${f < 9 ? ` to open Unit ${f + 1}` : " to finish the course"}. Take it whenever you feel ready.</p>
+              <button class="btn btn-sm" type="button" data-start-quiz="${f}">Take Unit ${f} Check-In Quiz</button>
+            </div>`;
+        }
+        return html;
+      }
+
+      // ---------------------------------------------------------------------
+      // Mentor View: Unit Check-In Gates table
+      // ---------------------------------------------------------------------
+      function mountMentorGates(host, profileIds, meta) {
+        const activeId = meta.activeProfile || profileIds[0];
+        host.innerHTML = `
+          <div class="card-header">
+            <h2>Unit Check-In Gates (80%)</h2>
+            <select id="m-gate-learner" class="input" style="max-width:220px;" aria-label="Learner for Unit Check-In Gates">
+              ${profileIds.map((pid) => `<option value="${pid}" ${pid === activeId ? "selected" : ""}>${escapeHtmlText((meta.profiles[pid] && meta.profiles[pid].name) || pid)}</option>`).join("")}
+            </select>
+          </div>
+          <div id="m-gate-table"></div>`;
+        const sel = host.querySelector("#m-gate-learner");
+        const tableEl = host.querySelector("#m-gate-table");
+        const draw = () => {
+          const pid = sel.value;
+          const prof = Sync.getProfile(pid);
+          const gate = Sync.getGateState(prof);
+          const rows = Array.from({ length: 10 }, (_, u) => {
+            const e = prof.unitQuizzes["U" + u];
+            let statusHtml;
+            if (e.passed) statusHtml = `<span class="badge badge-teal">Passed ${e.bestScore === null ? "" : e.bestScore + "%"}${e.mentorOverride ? " (mentor override)" : ""}</span>`;
+            else if (e.attempts > 0 && e.bestScore >= 80) statusHtml = `<span class="badge">Reset — retake needed</span>`;
+            else if (e.attempts > 0) statusHtml = `<span class="badge badge-amber">Needs Review ${e.bestScore}%</span> <span class="muted" style="font-size:0.82rem;">${e.weakSkills.map(escapeHtmlText).join(", ")}</span>`;
+            else if (u > gate.gateFrontier) statusHtml = `<span class="badge gate-lock-badge">${LOCK_ICON_SVG}<span>Locked</span></span>`;
+            else statusHtml = `<span class="badge">Not Taken</span>`;
+            const action = e.passed
+              ? `<button class="btn btn-sm" type="button" data-gate-reset="${u}">Reset</button>`
+              : `<button class="btn btn-sm btn-indigo" type="button" data-gate-pass="${u}">Mark Passed</button>`;
+            return `<tr data-gate-row="${u}"><td><strong>Unit ${u}</strong></td><td>${statusHtml}</td><td class="tabular">${e.attempts}</td><td style="text-align:right;">${action}</td></tr>`;
+          }).join("");
+          tableEl.innerHTML = `
+            <table class="gate-table">
+              <thead><tr><th>Unit</th><th>Status</th><th>Attempts</th><th></th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>`;
+          tableEl.querySelectorAll("[data-gate-pass]").forEach((b) =>
+            b.addEventListener("click", () => {
+              Sync.setUnitQuizOverride(pid, Number(b.dataset.gatePass), true);
+              updateHeaderAndSidebar();
+              draw();
+            })
+          );
+          tableEl.querySelectorAll("[data-gate-reset]").forEach((b) =>
+            b.addEventListener("click", () => {
+              Sync.setUnitQuizOverride(pid, Number(b.dataset.gateReset), false);
+              updateHeaderAndSidebar();
+              draw();
+            })
+          );
+        };
+        sel.addEventListener("change", draw);
+        draw();
+      }
+
       function renderArithView() {
         mainEl.innerHTML = '<div id="arith-host"></div>';
         activeArith = ArithDrill.mount(document.getElementById("arith-host"), { device: "Desktop", keypad: false });
@@ -5633,6 +6483,20 @@
           state.assessIsInteractiveFormA = false;
           state.assessFormASubmitted = false;
         }
+        {
+          const g = Sync.getGateState(Sync.getProfile());
+          if (state.view === "unit" && !g.isUnitUnlocked(state.activeUnit)) {
+            state.lockedUnit = state.activeUnit;
+            state.view = "locked";
+          } else if (state.view === "assess" && /^U\d$/.test(state.assessId) && !g.isUnitUnlocked(Number(state.assessId.slice(1)))) {
+            state.lockedUnit = Number(state.assessId.slice(1));
+            state.view = "locked";
+          } else if (state.view === "unitquiz" && !g.isUnitUnlocked(state.quizUnit)) {
+            state.lockedUnit = state.quizUnit;
+            state.view = "locked";
+          }
+        }
+        state.quizActive = state.view === "unitquiz" && state.quizStage === "quiz";
         updateThemeUi();
         updateHeaderAndSidebar();
         if (state.view === "today") renderTodayView();
@@ -5642,6 +6506,8 @@
         else if (state.view === "assess-hub") renderAssessHub();
         else if (state.view === "assess") renderAssessView();
         else if (state.view === "mentor") renderMentorView();
+        else if (state.view === "locked") renderLockedView();
+        else if (state.view === "unitquiz") renderUnitQuizView();
         checkSessionNudge();
       }
 
@@ -5890,7 +6756,7 @@
           const fromLabel = detail.remoteDevice ? `Synced new progress from ${detail.remoteDevice}` : "Synced new progress";
           showToast(fromLabel);
           updateHeaderAndSidebar();
-          if (state.view !== "assess") {
+          if (!isAssessmentChromeHidden()) {
             renderApp();
           }
         } else if (detail.noteChanged) {

@@ -1018,6 +1018,37 @@ for (let seed = 1; seed <= 20; seed++) {
 }
 
 // ---------------------------------------------------------------------------
+// Unit Check-In Quiz fuzz (10 units x 20 attempts)
+// ---------------------------------------------------------------------------
+let totalQuizItems = 0;
+for (let u = 0; u <= 9; u++) {
+  const skills = Engine.SKILL_ORDER.filter((id) => Engine.SKILLS[id].unit === u);
+  for (let a = 1; a <= 20; a++) {
+    const q = Engine.generateUnitQuiz(u, a);
+    const q2 = Engine.generateUnitQuiz(u, a);
+    assert(JSON.stringify(q) === JSON.stringify(q2), `UnitQuiz determinism U${u} A${a}`);
+    assert(q.seed === `UNIT_QUIZ:U${u}:ATTEMPT:${a}`, `UnitQuiz seed label U${u} A${a}`);
+    assert(q.items.length === skills.length * 2, `UnitQuiz count U${u} A${a}: ${q.items.length}`);
+    const byskill = {};
+    q.items.forEach((item) => {
+      totalQuizItems++;
+      assert(Engine.SKILLS[item.skill].unit === u, `UnitQuiz skill outside unit U${u}: ${item.skill}`);
+      assert(item.mode === "practice", `UnitQuiz mode U${u} ${item.skill}`);
+      (byskill[item.skill] = byskill[item.skill] || []).push(item.promptLatex);
+      const blob = JSON.stringify(item);
+      assert(!/\bNaN\b/.test(blob) && !/\bundefined\b/.test(String(item.promptLatex) + String(item.promptText || "")) && typeof item.promptLatex === "string" && item.answer && typeof item.answer.canonical === "string", `UnitQuiz NaN/undefined U${u} A${a} ${item.skill}`);
+      const g = Engine.grade(item, item.answer.canonical);
+      assert(g.status === "correct", `UnitQuiz self-grade U${u} A${a} ${item.skill}: ${g.status}`);
+    });
+    skills.forEach((id) => {
+      const arr = byskill[id] || [];
+      assert(arr.length === 2 && arr[0] !== arr[1], `UnitQuiz pair duplicate/missing U${u} A${a} ${id}`);
+    });
+  }
+}
+console.log(`Unit Quiz Items Tested: ${totalQuizItems.toLocaleString()}`);
+
+// ---------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------
 console.log(`Fuzz Problems Tested: ${totalFuzz.toLocaleString()} (200 seeds × 51 skills)`);

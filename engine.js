@@ -8417,6 +8417,34 @@
     }
   };
 
+  function generateUnitQuiz(unitIndex, attemptNumber = 1) {
+    const u = Number(unitIndex);
+    if (!Number.isInteger(u) || u < 0 || u > 9) throw new Error("Invalid unitIndex: " + unitIndex);
+    const attempt = Math.max(1, Math.floor(Number(attemptNumber)) || 1);
+    const masterSeed = `UNIT_QUIZ:U${u}:ATTEMPT:${attempt}`;
+    const rng = createRng(masterSeed);
+    const skillIds = SKILL_ORDER.filter((id) => SKILLS[id].unit === u);
+    const items = [];
+    skillIds.forEach((skillId) => {
+      const prompts = new Set();
+      for (let k = 0; k < 2; k++) {
+        let prob = null;
+        for (let retry = 0; retry < 60; retry++) {
+          const seed = hashSeed(Math.floor(rng.next() * 4294967296) || 1);
+          const cand = generate(skillId, { seed, mode: "practice" });
+          if (!prompts.has(cand.promptLatex)) {
+            prob = cand;
+            break;
+          }
+          if (retry === 59) prob = cand;
+        }
+        prompts.add(prob.promptLatex);
+        items.push(prob);
+      }
+    });
+    return { unitIndex: u, attempt, seed: masterSeed, skillIds, items };
+  }
+
   function generateAssessment(assessmentId, form = "A") {
     const bp = ASSESSMENT_BLUEPRINTS[assessmentId];
     if (!bp) throw new Error("Unknown assessmentId: " + assessmentId);
@@ -9184,6 +9212,7 @@
     buildCounterexample,
     checkIntermediateStep,
     generateAssessment,
+    generateUnitQuiz,
     generateSanityCheck,
     getRefresher,
     MathTypes: {

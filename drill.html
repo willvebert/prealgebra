@@ -76,6 +76,9 @@
       </div>
     </div>
 
+    <!-- Unit Check-In Gate status note -->
+    <div id="drill-gate-note" class="gate-note hidden" role="note" aria-live="polite"></div>
+
     <!-- Sprint Status Bar -->
     <div id="sprint-bar" class="hidden" style="padding:0 0.85rem 0.35rem; display:flex; justify-content:space-between; align-items:center; font-size:0.86rem;">
       <span id="sprint-timer-badge" class="badge badge-indigo tabular">60s</span>
@@ -333,7 +336,8 @@
       // Leitner Spaced-Repetition Selector: pick lowest Box / due skill
       function pickNextLeitnerSkill() {
         const prof = Sync.getProfile();
-        const scored = Engine.SKILL_ORDER.map((id) => {
+        const gate = Sync.getGateState(prof);
+        const scored = Engine.SKILL_ORDER.filter((id) => gate.isSkillUnlocked(id)).map((id) => {
           const st = prof.skills[id];
           const box = st ? st.leitnerBox || 1 : 1;
           const started = st && st.reps > 0 ? 0 : 1;
@@ -346,14 +350,60 @@
         const sel = document.getElementById("skill-select");
         sel.innerHTML = "";
         const prof = Sync.getProfile();
+        const gate = Sync.getGateState(prof);
         Engine.SKILL_ORDER.forEach((id) => {
           const opt = document.createElement("option");
           const box = prof.skills[id]?.leitnerBox || 1;
           opt.value = id;
-          opt.textContent = `${id} (Lv ${box}) — ${Engine.SKILLS[id].title.slice(0, 26)}`;
+          if (gate.isSkillUnlocked(id)) {
+            opt.textContent = `${id} (Lv ${box}) — ${Engine.SKILLS[id].title.slice(0, 26)}`;
+          } else {
+            opt.textContent = `${id} — Locked (Unit ${Engine.SKILLS[id].unit})`;
+            opt.disabled = true;
+          }
           if (id === state.skillId) opt.selected = true;
           sel.append(opt);
         });
+        refreshGateUi(gate);
+      }
+
+      const DRILL_LOCK_SVG = '<svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+
+      function refreshGateUi(gateArg) {
+        const gate = gateArg || Sync.getGateState(Sync.getProfile());
+        const note = document.getElementById("drill-gate-note");
+        if (note) {
+          if (gate.gateFrontier > 9) {
+            note.classList.add("hidden");
+            note.textContent = "";
+          } else {
+            note.classList.remove("hidden");
+            note.innerHTML = `${DRILL_LOCK_SVG}<span>${gate.gateFrontier >= 8 ? "Unit 9 is locked" : "Units " + (gate.gateFrontier + 1) + "–9 are locked"}. Pass the <strong>Unit ${gate.gateFrontier} Check-In Quiz</strong> (80%+) on the desktop app to unlock ${gate.gateFrontier < 9 ? "Unit " + (gate.gateFrontier + 1) : "the finish line"}. This page updates by itself after you sync.</span>`;
+            if (gate.gateFrontier >= 9) note.querySelector("span").innerHTML = `Pass the <strong>Unit 9 Check-In Quiz</strong> (80%+) on the desktop app to finish the course.`;
+          }
+        }
+        const unlockedSanity = gate.unlockedUnits.filter((u) => u >= 1);
+        const sSel = document.getElementById("sanity-unit-select");
+        if (sSel) {
+          Array.from(sSel.options).forEach((opt) => {
+            if (!opt.dataset.baseLabel) opt.dataset.baseLabel = opt.textContent;
+            const u = opt.value === "mixed" ? null : Number(opt.value);
+            const locked = u === null ? unlockedSanity.length === 0 : !gate.isUnitUnlocked(u);
+            opt.disabled = locked;
+            opt.textContent = locked && u !== null ? `${opt.dataset.baseLabel} — Locked` : opt.dataset.baseLabel;
+          });
+          if (sSel.selectedOptions[0] && sSel.selectedOptions[0].disabled) {
+            const firstOk = Array.from(sSel.options).find((o) => !o.disabled);
+            if (firstOk) sSel.value = firstOk.value;
+          }
+        }
+        const sBtn = document.getElementById("btn-sanity-toggle");
+        if (sBtn) {
+          const none = unlockedSanity.length === 0;
+          sBtn.disabled = none && !state.sanityActive;
+          sBtn.title = none ? "Sanity Check opens after you pass the Unit 0 Check-In Quiz" : "";
+          sBtn.setAttribute("aria-disabled", String(sBtn.disabled));
+        }
       }
 
       function updateInputDisplay() {
@@ -741,22 +791,21 @@
         const meta = Sync.getMeta();
         const pid = meta.activeProfile;
         const prof = Sync.getProfile(pid);
+        const gate = Sync.getGateState(prof);
+        const gated = gate.unlockedUnits.filter((u) => u >= 1 && u <= 9);
+        if (!gated.length) return [];
         const skills = prof && prof.skills ? prof.skills : {};
-        const unlocked = new Set();
+        const progressed = new Set();
         const currentUnit = Number(meta.profiles && meta.profiles[pid] && meta.profiles[pid].currentUnit) || 0;
-        for (let u = 1; u <= Math.min(9, currentUnit); u++) {
-          unlocked.add(u);
-        }
+        for (let u = 1; u <= Math.min(9, currentUnit); u++) progressed.add(u);
         Engine.SKILL_ORDER.forEach((id) => {
           const u = Engine.SKILLS[id] && Engine.SKILLS[id].unit;
           if (!Number.isInteger(u) || u < 1 || u > 9) return;
           const st = skills[id];
-          if (st && (st.reps > 0 || (st.status && st.status !== "unstarted"))) {
-            unlocked.add(u);
-          }
+          if (st && (st.reps > 0 || (st.status && st.status !== "unstarted"))) progressed.add(u);
         });
-        if (!unlocked.size) return [1, 2, 3, 4, 5, 6, 7, 8, 9];
-        return Array.from(unlocked).sort((a, b) => a - b);
+        const out = gated.filter((u) => progressed.has(u));
+        return out.length ? out : gated;
       }
 
       function clearSanityTimers() {
@@ -896,6 +945,11 @@
       }
 
       function startSanityCheck() {
+        if (getUnlockedSanityUnits().length === 0) {
+          refreshGateUi();
+          showToast("Sanity Check opens after you pass the Unit 0 Check-In Quiz");
+          return;
+        }
         if (state.sprintActive) stopSprint(false);
         clearSanityTimers();
         closeDrillPinPopover();
@@ -1443,7 +1497,11 @@
           showToast(fromLabel);
           const prof = Sync.getProfile();
           const curSt = prof.skills[state.skillId];
-          if (!state.sprintActive && !state.sanityActive && state.rawInput.length === 0 && curSt && curSt.status === "mastered") {
+          if (!Sync.getGateState(prof).isSkillUnlocked(state.skillId) && !state.sprintActive && !state.sanityActive) {
+            state.skillId = pickNextLeitnerSkill();
+            populateSkillSelect();
+            loadProblem();
+          } else if (!state.sprintActive && !state.sanityActive && state.rawInput.length === 0 && curSt && curSt.status === "mastered") {
             state.skillId = pickNextLeitnerSkill();
             populateSkillSelect();
             loadProblem();
@@ -1461,6 +1519,11 @@
       document.getElementById("skill-select").addEventListener("change", (e) => {
         if (e.target.value !== state.skillId) {
           Sync.flushPartialPractice(state.skillId, { device: "Phone" });
+        }
+        if (!Sync.getGateState(Sync.getProfile()).isSkillUnlocked(e.target.value)) {
+          e.target.value = state.skillId;
+          refreshGateUi();
+          return;
         }
         state.skillId = e.target.value;
         loadProblem();

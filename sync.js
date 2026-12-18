@@ -107,6 +107,34 @@
     };
   }
 
+  function defaultUnitQuizEntry() {
+    return { passed: false, bestScore: null, attempts: 0, lastAttemptAt: null, weakSkills: [], mentorOverride: false };
+  }
+
+  function defaultUnitQuizzes() {
+    const out = {};
+    for (let u = 0; u <= 9; u++) out["U" + u] = defaultUnitQuizEntry();
+    return out;
+  }
+
+  function normalizeUnitQuizzes(raw) {
+    const out = defaultUnitQuizzes();
+    if (!raw || typeof raw !== "object") return out;
+    for (let u = 0; u <= 9; u++) {
+      const r = raw["U" + u];
+      if (!r || typeof r !== "object") continue;
+      out["U" + u] = {
+        passed: r.passed === true,
+        bestScore: typeof r.bestScore === "number" ? r.bestScore : null,
+        attempts: Number.isFinite(r.attempts) ? Math.max(0, Math.floor(r.attempts)) : 0,
+        lastAttemptAt: r.lastAttemptAt || null,
+        weakSkills: Array.isArray(r.weakSkills) ? r.weakSkills.filter((x) => typeof x === "string") : [],
+        mentorOverride: r.mentorOverride === true
+      };
+    }
+    return out;
+  }
+
   function defaultProfile(profileId) {
     return {
       version: 1,
@@ -125,7 +153,8 @@
       skills: {},
       u0Heatmap: {},
       pins: [],
-      tests: {}
+      tests: {},
+      unitQuizzes: defaultUnitQuizzes()
     };
   }
 
@@ -239,6 +268,7 @@
     } catch (_) {
       prof = defaultProfile(id);
     }
+    prof.unitQuizzes = normalizeUnitQuizzes(prof.unitQuizzes);
     // Reset dailySession checklist when date rolls over
     const today = todayIso();
     if (!prof.dailySession || prof.dailySession.date !== today) {
@@ -1523,15 +1553,109 @@
     return (h >>> 0).toString(36);
   }
 
+  // =========================================================================
+  // UNIT MASTERY CHECK-IN GATE (80%)
+  // =========================================================================
+  const UNIT_QUIZ_PASS_PCT = 80;
+
+  function unitOfSkill(skillId) {
+    const skillDef = global.Engine && global.Engine.SKILLS && global.Engine.SKILLS[skillId];
+    if (skillDef && Number.isInteger(skillDef.unit)) return skillDef.unit;
+    const match = /^U(\d+)\./.exec(String(skillId || ""));
+    return match ? Number(match[1]) : -1;
+  }
+
+  function getGateState(profile) {
+    const p = profile || getProfile();
+    const uq = normalizeUnitQuizzes(p.unitQuizzes);
+    let gateFrontier = 10;
+    for (let u = 0; u <= 9; u++) {
+      if (uq["U" + u].passed !== true) {
+        gateFrontier = u;
+        break;
+      }
+    }
+    let highestProgressUnit = -1;
+    Object.keys(p.skills || {}).forEach((id) => {
+      const st = p.skills[id];
+      if (!st) return;
+      const hasProgress = (st.reps || 0) > 0 || (st.status && st.status !== "not_started" && st.status !== "unstarted");
+      if (!hasProgress) return;
+      const u = unitOfSkill(id);
+      if (u >= 0 && u <= 9 && u > highestProgressUnit) highestProgressUnit = u;
+    });
+    const unlockedUnits = [];
+    for (let u = 0; u <= Math.min(gateFrontier, 9); u++) unlockedUnits.push(u);
+    const lockedUnits = [];
+    for (let u = gateFrontier + 1; u <= 9; u++) lockedUnits.push(u);
+    const isUnitUnlocked = (u) => Number.isInteger(u) && u >= 0 && u <= Math.min(gateFrontier, 9);
+    return {
+      gateFrontier,
+      highestProgressUnit,
+      catchUpRequired: highestProgressUnit > gateFrontier,
+      unlockedUnits,
+      lockedUnits,
+      isUnitUnlocked,
+      isSkillUnlocked: (skillId) => isUnitUnlocked(unitOfSkill(skillId))
+    };
+  }
+
+  function recordUnitQuizResult(profileId, unitIndex, result) {
+    const u = Number(unitIndex);
+    if (!Number.isInteger(u) || u < 0 || u > 9) return null;
+    const r = result || {};
+    const prof = getProfile(profileId);
+    const key = "U" + u;
+    const entry = prof.unitQuizzes[key];
+    const total = Number.isFinite(r.total) ? r.total : 0;
+    const scorePct = Number.isFinite(r.scorePct) ? r.scorePct : 0;
+    const weakSkills = Array.isArray(r.weakSkills) ? r.weakSkills.filter((x) => typeof x === "string") : [];
+    entry.attempts += 1;
+    entry.bestScore = entry.bestScore === null ? scorePct : Math.max(entry.bestScore, scorePct);
+    entry.lastAttemptAt = Date.now();
+    entry.weakSkills = weakSkills;
+    if (scorePct >= UNIT_QUIZ_PASS_PCT) entry.passed = true;
+    saveProfile(prof);
+    enqueue({
+      eventType: "UnitQuiz",
+      subSkill: "U" + u + "-QUIZ",
+      reps: total,
+      accuracy: scorePct,
+      topMisconception: weakSkills.join(",")
+    });
+    return { passed: entry.passed, entry, gate: getGateState(prof) };
+  }
+
+  function setUnitQuizOverride(profileId, unitIndex, passedBool) {
+    const u = Number(unitIndex);
+    if (!Number.isInteger(u) || u < 0 || u > 9) return null;
+    const prof = getProfile(profileId);
+    const entry = prof.unitQuizzes["U" + u];
+    entry.passed = Boolean(passedBool);
+    entry.mentorOverride = Boolean(passedBool);
+    saveProfile(prof);
+    const meta = getMeta();
+    if (meta.profiles && meta.profiles[prof.profileId]) {
+      meta.profiles[prof.profileId].currentUnit = computeCurrentUnit(prof);
+      saveMeta(meta);
+    }
+    return getGateState(prof);
+  }
+
   function computeCurrentUnit(prof) {
     const p = prof || getProfile();
     const skillOrder = getSkillOrder();
+    const cap = Math.min(getGateState(p).gateFrontier, 9);
     const firstUnmastered = skillOrder.find((id) => !p.skills || !p.skills[id] || p.skills[id].status !== "mastered");
-    if (!firstUnmastered) return 9;
+    if (!firstUnmastered) return cap;
     const skillDef = global.Engine && global.Engine.SKILLS && global.Engine.SKILLS[firstUnmastered];
-    if (skillDef && Number.isInteger(skillDef.unit)) return skillDef.unit;
-    const match = /^U(\d+)\./.exec(firstUnmastered);
-    return match ? Number(match[1]) : 0;
+    let unit = 0;
+    if (skillDef && Number.isInteger(skillDef.unit)) unit = skillDef.unit;
+    else {
+      const match = /^U(\d+)\./.exec(firstUnmastered);
+      unit = match ? Number(match[1]) : 0;
+    }
+    return Math.min(unit, cap);
   }
 
   function snapshotProfileTotals(prof) {
@@ -1595,6 +1719,23 @@
         // Ignore malformed remote sync code without disrupting local state
       }
     }
+
+    if (Array.isArray(data.passedQuizzes)) {
+      let quizChanged = false;
+      prof = getProfile(profileId);
+      data.passedQuizzes.forEach((q) => {
+        const m = /^U([0-9])$/.exec(String(q || "").trim());
+        if (m && prof.unitQuizzes["U" + m[1]].passed !== true) {
+          prof.unitQuizzes["U" + m[1]].passed = true;
+          quizChanged = true;
+        }
+      });
+      if (quizChanged) {
+        saveProfile(prof);
+        updated = true;
+      }
+    }
+    profMeta.currentUnit = computeCurrentUnit(getProfile(profileId));
 
     const prevNote = sv2.mentorNote;
     let nextNote = Object.assign({}, prevNote);
@@ -1888,6 +2029,9 @@
     getMentorNote,
     dismissMentorNote,
     computeCurrentUnit,
+    getGateState,
+    recordUnitQuizResult,
+    setUnitQuizOverride,
     pullRemoteState,
     isMentorUnlocked,
     unlockMentor,
