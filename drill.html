@@ -36,6 +36,7 @@
           <span class="sync-status-dot" aria-hidden="true"></span>
           <span class="sync-status-label">Local Only</span>
         </button>
+        <button id="drill-arith-top" class="btn btn-sm btn-indigo" type="button" aria-label="Arithmetic Drills">+ − × ÷</button>
         <button id="drill-sync-btn" class="btn btn-sm" type="button" aria-label="Export Sync Code and QR">Sync</button>
         <button id="drill-theme-btn" class="btn btn-icon btn-ghost" type="button" aria-label="Toggle dark mode" aria-pressed="false">
           <svg id="drill-theme-icon" class="icon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
@@ -1478,6 +1479,11 @@
         e.currentTarget.setAttribute("aria-pressed", String(state.hideTimer));
         e.currentTarget.textContent = state.hideTimer ? "Timer Hidden" : "Hide Timer";
         if (state.sprintActive || state.sanityActive) updateSprintBar();
+      });
+
+      document.getElementById("drill-arith-top").addEventListener("click", () => {
+        const t = document.getElementById("btn-arith-toggle");
+        if (!state.arithInstance) t.click();
       });
 
       document.getElementById("btn-arith-toggle").addEventListener("click", (e) => {

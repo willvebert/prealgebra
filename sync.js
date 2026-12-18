@@ -119,6 +119,7 @@
         warmupDone: false,
         conceptDone: false,
         masteryRepsDone: false,
+        arithDone: false,
         phoneSprintPrompted: false
       },
       skills: {},
@@ -246,6 +247,7 @@
         warmupDone: false,
         conceptDone: false,
         masteryRepsDone: false,
+        arithDone: false,
         phoneSprintPrompted: false
       };
       saveProfile(prof);

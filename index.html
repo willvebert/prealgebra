@@ -45,6 +45,10 @@
         <span class="sync-status-dot" aria-hidden="true"></span>
         <span class="sync-status-label">Local Only</span>
       </button>
+      <button id="btn-arith-top" class="btn btn-sm btn-indigo" type="button" aria-label="Open Arithmetic Drills">
+        <svg class="icon" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>Arithmetic Drills</span>
+      </button>
       <button id="btn-ref-drawer" class="btn btn-sm" type="button" aria-label="Open Reference Card">
         <svg class="icon" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
         <span>Reference</span>
@@ -67,7 +71,7 @@
         <div class="nav-list">
           <button class="nav-item active" data-nav="today" type="button">
             <span>Today's Session</span>
-            <span id="nav-today-badge" class="badge">0/4</span>
+            <span id="nav-today-badge" class="badge">0/5</span>
           </button>
           <button class="nav-item" data-nav="arith" type="button">
             <span>Arithmetic Drills</span>
@@ -408,14 +412,16 @@
         updateSyncStatusPill();
 
         // Disable Reference Card during any Assessment / Practice Check (05 Section 4)
+        const arithTop = document.getElementById("btn-arith-top");
+        if (arithTop) arithTop.classList.toggle("hidden", inAssessment);
         refBtn.disabled = inAssessment;
         refBtn.classList.toggle("hidden", inAssessment);
         if (inAssessment) closeDrawer();
 
         // Today's checklist badge
         const ds = prof.dailySession;
-        const doneCount = [ds.warmupDone, ds.conceptDone, ds.masteryRepsDone, ds.phoneSprintPrompted].filter(Boolean).length;
-        document.getElementById("nav-today-badge").textContent = `${doneCount}/4`;
+        const doneCount = [ds.warmupDone, ds.arithDone, ds.conceptDone, ds.masteryRepsDone, ds.phoneSprintPrompted].filter(Boolean).length;
+        document.getElementById("nav-today-badge").textContent = `${doneCount}/5`;
 
         // Units nav list (U0-U1 active; U2-U9 preview)
         const listEl = document.getElementById("nav-units-list");
@@ -1470,7 +1476,7 @@
           </div>
 
           <div class="card">
-            <h2 style="margin-bottom:0.85rem;">4-Step Daily Study Path (~35–45 min)</h2>
+            <h2 style="margin-bottom:0.85rem;">5-Step Daily Study Path (~40–50 min)</h2>
             <div class="session-step ${ds.warmupDone ? "done" : ""}">
               <div>
                 <strong>1. 5-Min Warm-Up</strong>
@@ -1478,23 +1484,30 @@
               </div>
               <button class="btn btn-sm ${ds.warmupDone ? "" : "btn-primary"}" id="step-warmup" type="button">${ds.warmupDone ? "Done" : "Start Warm-Up"}</button>
             </div>
+            <div class="session-step ${ds.arithDone ? "done" : ""}">
+              <div>
+                <strong>2. Arithmetic Drill (~3 min)</strong>
+                <div class="muted" style="font-size:0.88rem;">Answer 10 quick problems — you choose the operations and whether to include negatives</div>
+              </div>
+              <button class="btn btn-sm ${ds.arithDone ? "" : "btn-primary"}" id="step-arith" type="button">${ds.arithDone ? "Done · Practice More" : "Start Drill"}</button>
+            </div>
             <div class="session-step ${ds.conceptDone ? "done" : ""}">
               <div>
-                <strong>2. Today's Lesson: Unit ${nextUnit} (${nextSkill})</strong>
+                <strong>3. Today's Lesson: Unit ${nextUnit} (${nextSkill})</strong>
                 <div class="muted" style="font-size:0.88rem;">${nextSkillTitle}</div>
               </div>
               <button class="btn btn-sm ${ds.conceptDone ? "" : "btn-primary"}" id="step-concept" type="button">${ds.conceptDone ? "Done" : `Open ${nextSkill}`}</button>
             </div>
             <div class="session-step ${ds.masteryRepsDone ? "done" : ""}">
               <div>
-                <strong>3. Practice (${nextSkill})</strong>
+                <strong>4. Practice (${nextSkill})</strong>
                 <div class="muted" style="font-size:0.88rem;">Get 5 in a row right or 85% recent score to master this skill</div>
               </div>
               <button class="btn btn-sm ${ds.masteryRepsDone ? "" : "btn-primary"}" id="step-reps" type="button">${ds.masteryRepsDone ? "Done" : "Start Practice"}</button>
             </div>
             <div class="session-step ${ds.phoneSprintPrompted ? "done" : ""}">
               <div>
-                <strong>4. Optional Phone Sprint (5 min)</strong>
+                <strong>5. Optional Phone Sprint (5 min)</strong>
                 <div class="muted" style="font-size:0.88rem;">Run a quick drill on your phone using the sidebar QR</div>
               </div>
               <button class="btn btn-sm" id="step-phone" type="button">${ds.phoneSprintPrompted ? "Logged" : "Mark Done"}</button>
@@ -1526,6 +1539,10 @@
             lastGrade: null
           };
           state.view = "warmup";
+          renderApp();
+        });
+        document.getElementById("step-arith").addEventListener("click", () => {
+          state.view = "arith";
           renderApp();
         });
         document.getElementById("step-concept").addEventListener("click", () => {
@@ -5725,6 +5742,12 @@
 
       document.getElementById("btn-mentor-view").addEventListener("click", () => {
         state.view = "mentor";
+        sidebarEl.classList.remove("open");
+        renderApp();
+      });
+
+      document.getElementById("btn-arith-top").addEventListener("click", () => {
+        state.view = "arith";
         sidebarEl.classList.remove("open");
         renderApp();
       });

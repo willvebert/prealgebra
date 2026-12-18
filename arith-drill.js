@@ -8,6 +8,7 @@
 
   const SETTINGS_KEY = "pa_arith_settings_v1";
   const LOG_EVERY = 10;
+  const DAILY_GOAL = 10; // problems needed to check off today's arithmetic step
   const OP_LABELS = { add: "+ Add", sub: "− Subtract", mul: "× Multiply", div: "÷ Divide" };
   const RANGES = [
     { value: 12, label: "Small (up to 12)" },
@@ -65,7 +66,8 @@
       answered: false,
       sprintLeft: 60,
       sprintTimer: null,
-      sprintRunning: false
+      sprintRunning: false,
+      milestoneHit: false
     };
     let destroyed = false;
 
@@ -302,6 +304,27 @@
       st.unloggedCorrect = 0;
     }
 
+    function markDailyDone() {
+      try {
+        const prof = Sync.getProfile();
+        if (prof && prof.dailySession && !prof.dailySession.arithDone) {
+          prof.dailySession.arithDone = true;
+          Sync.saveProfile(prof);
+          showGoalToast();
+        }
+      } catch (_) {}
+      if (opts && typeof opts.onMilestone === "function") opts.onMilestone();
+    }
+
+    function showGoalToast() {
+      const t = document.getElementById("toast");
+      if (!t) return;
+      t.textContent = "Daily arithmetic drill complete!";
+      t.classList.remove("hidden");
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => t.classList.add("hidden"), 2600);
+    }
+
     function record(ok) {
       st.attempts++;
       st.unlogged++;
@@ -314,6 +337,10 @@
         st.streak = 0;
       }
       if (st.unlogged >= LOG_EVERY) flushLog();
+      if (!st.milestoneHit && st.attempts >= DAILY_GOAL) {
+        st.milestoneHit = true;
+        markDailyDone();
+      }
       updateStats();
     }
 
